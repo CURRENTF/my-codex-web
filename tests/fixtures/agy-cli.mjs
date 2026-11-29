@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { setTimeout } from 'node:timers/promises';
+
 const args = process.argv.slice(2);
-const arg = name => args[args.indexOf(name) + 1];
-const send = value => process.stdout.write(JSON.stringify(value) + '\n');
-if (args.includes('--continue')) process.exit(9);
+const send = (value) => process.stdout.write(JSON.stringify(value) + '\n');
 if (args.includes('models')) {
   send({ status: 'SUCCESS', command: { data: { models: [{ id: 'fixture-model', label: 'Fixture model' }, { id: 'fixture-alternate', label: 'Agy alternate' }] } } });
   process.exit(0);
@@ -14,74 +14,95 @@ if (args.includes('-p')) {
   send({ status: 'SUCCESS', command: { data: { id: 'fixture-model' } } });
   process.exit(0);
 }
-if (args[0] === 'acp') {
-  const reply = (id, result) => send({ jsonrpc: '2.0', id, result });
-  let sessionId, historyFile, model, mode;
-  for await (const line of createInterface({ input: process.stdin })) {
-    const { id, method, params } = JSON.parse(line);
-    if (method === 'initialize') reply(id, { protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true } } });
-    if (method === 'session/new' || method === 'session/resume') {
-      sessionId = params.sessionId ?? randomUUID();
-      historyFile = `.fixture-agy-${sessionId}.json`;
-      if (method === 'session/resume') readFileSync(historyFile);
-      reply(id, { sessionId });
-    }
-    if (method === 'session/set_config_option') {
-      if (params.configId === 'model') model = params.value;
-      if (params.configId === 'mode') mode = params.value;
-      reply(id, {});
-    }
-    if (method === 'session/prompt') {
-      const image = params.prompt.find(part => part.type === 'image');
-      const png = Buffer.from(image?.data ?? '', 'base64');
-      const valid = sessionId === params.sessionId && model === 'fixture-model' && mode === 'accept-edits'
-        && args.includes('--dangerously-skip-permissions') && image?.mimeType === 'image/png'
-        && png.subarray(0, 8).toString('hex') === '89504e470d0a1a0a';
-      if (!valid) {
-        send({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid image prompt' } });
-        continue;
-      }
-      const text = 'Saw the image';
-      const promptText = params.prompt.find(part => part.type === 'text')?.text;
-      let previous = [];
-      try { previous = JSON.parse(readFileSync(historyFile, 'utf8')); } catch {}
-      writeFileSync(historyFile, JSON.stringify([...previous, promptText ?? text]));
-      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } });
-      reply(id, { stopReason: 'end_turn' });
-    }
-  }
-  process.exit(0);
-}
-const id = args.includes('--conversation') ? arg('--conversation') : randomUUID();
-const file = `.fixture-agy-${id}.json`;
+if (args[0] !== 'acp' || args.includes('--agent')) process.exit(9);
+
+const reply = (id, result) => send({ jsonrpc: '2.0', id, result });
+const error = (id, message) => send({ jsonrpc: '2.0', id, error: { code: -32602, message } });
+const done = (id) => reply(id, { stopReason: 'end_turn' });
+let sessionId, historyFile, model, mode, watcher;
 let history = [];
-try { history = JSON.parse(readFileSync(file, 'utf8')); } catch {}
-send({ event: 'init', conversation_id: id, init: { model: 'fixture-model' } });
-const result = (response, status = 'SUCCESS', error) => send({ event: 'result', result: { conversation_id: id, status, response, error } });
-process.on('SIGINT', () => { result('', 'ERROR', 'interrupted'); process.exit(1); });
+const update = (sessionUpdate, fields = {}) => send({
+  jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: { sessionUpdate, ...fields } },
+});
+const message = (text) => update('agent_message_chunk', { content: { type: 'text', text } });
+const tool = (toolCallId, title, status, fields = {}) => update(
+  status === 'in_progress' ? 'tool_call' : 'tool_call_update', { toolCallId, title, status, ...fields },
+);
+
 for await (const line of createInterface({ input: process.stdin })) {
-  const input = JSON.parse(line);
-  if (input.event !== 'user' || typeof input.message.content !== 'string') process.exit(8);
-  const text = input.message.content;
-  history.push(text); writeFileSync(file, JSON.stringify(history));
-  if (text === 'hold') { setInterval(() => {}, 1000); break; }
-  if (text === 'slow') await new Promise(resolve => setTimeout(resolve, 3000));
-  if (text === 'crash') process.exit(7);
-  if (text === 'malformed') { process.stdout.write('invalid json\n'); setInterval(() => {}, 1000); break; }
-  if (text === 'timeout') { process.stderr.write('print timeout 1s: turn in progress\n'); result(''); break; }
-  if (text === 'no-result') break;
-  if (text === 'error') { result('', 'ERROR', 'provider failure'); break; }
-  if (text === 'denied-command' || text === 'recovered-tool-error') {
-    send({ event: 'step_update', step_update: { conversation_id: id, step_index: 1, step_type: 'tool', state: 'ERROR', tool_info: { name: 'run_command', parameters: { CommandLine: 'printf probe' }, error: { type: 'TOOL_ERROR', message: 'user denied permission to run command: printf probe' } } } });
-    send({ event: 'result', result: { conversation_id: id, status: 'SUCCESS', response: text === 'recovered-tool-error' ? 'Explained the denied operation.' : '', denied_actions: [{ action: 'command', display_name: 'RunCommand' }] } });
-    break;
+  const { id, method, params } = JSON.parse(line);
+  if (method === 'initialize') reply(id, { protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true } } });
+  if (method === 'session/new' || method === 'session/resume') {
+    sessionId = params.sessionId ?? randomUUID();
+    historyFile = `.fixture-agy-${sessionId}.json`;
+    if (params.sessionId) history = JSON.parse(readFileSync(historyFile, 'utf8'));
+    else writeFileSync(historyFile, '[]');
+    reply(id, { sessionId });
   }
-  const reply = text === 'permission-mode' ? (args.includes('--dangerously-skip-permissions') ? 'FULL_ACCESS' : 'ACCEPT_EDITS') : text === 'recall' ? history[0] : 'hello 世界\u2028agy';
-  send({ event: 'step_update', step_update: { conversation_id: id, step_index: 1, step_type: 'tool', state: 'ACTIVE', tool_info: { name: 'read_file', parameters: { Path: 'README.md' } } } });
-  send({ event: 'step_update', step_update: { conversation_id: id, step_index: 1, step_type: 'tool', state: 'DONE', tool_info: { name: 'read_file', output: 'file contents' } } });
-  send({ event: 'step_update', step_update: { conversation_id: id, step_index: 2, step_type: 'agent_response', state: 'ACTIVE', text_delta: reply } });
-  send({ event: 'step_update', step_update: { conversation_id: id, step_index: 2, step_type: 'agent_response', state: 'DONE', text_delta: '\n' } });
-  result(reply + '\n');
-  // Keep stdout open briefly: the adapter must not allow another turn until process close.
-  await new Promise(resolve => setTimeout(resolve, 50));
+  if (method === 'session/set_config_option') {
+    if (params.configId === 'model') model = params.value;
+    if (params.configId === 'mode') mode = params.value;
+    reply(id, {});
+  }
+  if (method === 'session/cancel') clearInterval(watcher);
+  if (method !== 'session/prompt') continue;
+
+  if (sessionId !== params.sessionId || !model || mode !== 'accept-edits') {
+    error(id, 'Invalid session settings');
+    continue;
+  }
+  const text = params.prompt.find((part) => part.type === 'text')?.text ?? '';
+  const image = params.prompt.find((part) => part.type === 'image');
+  if (image && (image.mimeType !== 'image/png' || Buffer.from(image.data, 'base64').subarray(0, 8).toString('hex') !== '89504e470d0a1a0a')) {
+    error(id, 'Invalid image prompt');
+    continue;
+  }
+  history.push(text);
+  writeFileSync(historyFile, JSON.stringify(history));
+
+  if (text === 'hold') continue;
+  if (text === 'slow') await setTimeout(3000);
+  if (text === 'crash') process.exit(7);
+  if (text === 'malformed') { process.stdout.write('invalid json\n'); continue; }
+  if (text === 'no-result') process.exit(0);
+  if (text === 'timeout' || text === 'error') { error(id, text === 'timeout' ? 'timeout' : 'provider failure'); continue; }
+  if (text === 'denied-command' || text === 'recovered-tool-error') {
+    tool(randomUUID(), 'run_command', 'failed', { rawOutput: { error: 'user denied permission to run command: printf probe' } });
+    if (text === 'recovered-tool-error') message('Explained the denied operation.');
+    done(id);
+    continue;
+  }
+  if (text === 'wake') {
+    const backgroundId = randomUUID();
+    const command = { CommandLine: 'probe', IsDaemon: true };
+    tool(backgroundId, 'run_command', 'in_progress', { rawInput: command });
+    message('Waiting for background job');
+    update('usage_update');
+    done(id);
+    watcher = setInterval(async () => {
+      if (!existsSync('wake-release')) return;
+      clearInterval(watcher);
+      tool(backgroundId, 'run_command', 'completed', { rawOutput: { output: 'AGY_JOB_DONE' } });
+      message('Checking the result. ');
+      update('usage_update');
+      const checkId = randomUUID();
+      tool(checkId, 'check_result', 'in_progress');
+      await setTimeout(300);
+      tool(checkId, 'check_result', 'completed');
+      message('Background job resumed');
+      update('usage_update');
+    }, 25);
+    continue;
+  }
+
+  const toolId = randomUUID();
+  tool(toolId, 'read_file', 'in_progress', { rawInput: { Path: 'README.md' } });
+  tool(toolId, 'read_file', 'completed', { rawOutput: 'file contents' });
+  if (image) message('Saw the image');
+  else if (text === 'permission-mode') message(args.includes('--dangerously-skip-permissions') ? 'FULL_ACCESS\n' : 'ACCEPT_EDITS\n');
+  else if (text === 'recall') message(history[0] + '\n');
+  else { message('hello 世界\u2028agy'); message('\n'); }
+  update('usage_update');
+  done(id);
 }
+clearInterval(watcher);

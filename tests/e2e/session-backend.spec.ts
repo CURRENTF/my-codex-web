@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -176,6 +176,23 @@ test("switches empty-session backends and creates without waiting for catalog or
     await expect(page.getByText("Saw the image", { exact: true })).toBeVisible();
     await page.reload();
     await expect(page.locator(".user-message img[alt='diagram.png']")).toBeVisible();
+
+    await page.getByRole("textbox", { name: "消息", exact: true }).fill("wake");
+    await page.getByRole("button", { name: "发送或执行命令", exact: true }).click();
+    const readAgyTurns = () => page.evaluate(async (id) => {
+      const { thread } = await fetch(`/api/sessions/${id}`).then((response) => response.json());
+      return thread.turns.map((turn: { status: string; items: { type: string }[] }) => ({
+        status: turn.status, hasUserMessage: turn.items.some((item) => item.type === "userMessage"),
+      }));
+    }, threadId);
+    await expect.poll(readAgyTurns).toHaveLength(3);
+    await expect.poll(async () => (await readAgyTurns()).at(-1)).toEqual({ status: "completed", hasUserMessage: true });
+    await writeFile(path.join(directory, "wake-release"), "release");
+    await expect(page.getByText("Background job resumed", { exact: true })).toBeVisible();
+    await expect.poll(async () => (await readAgyTurns()).slice(2)).toEqual([
+      { status: "completed", hasUserMessage: true },
+      { status: "completed", hasUserMessage: false },
+    ]);
 
     // A plugin-initiated run is visible through the same live UI as user turns.
     await page.locator(".sidebar").getByRole("button", { name: "新建 Session", exact: true }).click();

@@ -75,7 +75,7 @@ describe("agy backend", () => {
     await expect(agy.steerTurn(id, "turn", "bad")).rejects.toThrow("Steer");
     expect((await agy.readSession(id)).turns).toEqual([]);
   });
-  it("shows native permission errors and rejects SUCCESS with no reply after a denied command", async () => {
+  it("shows native permission errors and rejects end_turn with no reply after a denied command", async () => {
     const { agy, directory, id } = await setup();
     await agy.startTurn(id, directory, "denied-command", settings, "user");
     const turn = await settled(agy, id);
@@ -101,7 +101,7 @@ describe("agy backend", () => {
     const turns = (await restored.readSession(id)).turns;
     expect(turns[0]?.status).toBe("completed");
     expect(turns[1]?.status).toBe("failed");
-    expect(turns[1]?.errors?.[0]?.message).toContain("工具执行失败");
+    expect(turns[1]?.errors?.[0]?.message).toContain("未获授权");
   });
   it("routes all three backends independently and survives Codex disconnect", async () => {
     const { agy, directory, id } = await setup();

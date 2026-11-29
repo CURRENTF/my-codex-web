@@ -21,24 +21,23 @@ interface ToolStep {
 
 const toolStates: Record<string, string> = { completed: "DONE", failed: "ERROR", cancelled: "CANCELLED" };
 
-/** Translate a single ACP prompt into the same records as an agy text turn. */
-export class AgyAcpTurn {
+/** Keep one ACP session subscribed across explicit prompts and native wake-ups. */
+export class AgyAcpSession {
   private nextRequest = 0;
   private pending?: PendingRequest;
   private sessionId?: string;
-  private promptSent = false;
-  private cancelled = false;
+  private supportsImages = false;
+  private model?: string;
+  private closed = false;
   private stepIndex = 0;
   private responseIndex?: number;
   private tools = new Map<string, ToolStep>();
 
   constructor(private readonly input: Writable, private readonly cwd: string, private readonly publish: (record: unknown) => void) {}
 
-  async run(content: string, images: readonly AgyImage[], model?: string, nativeId?: string): Promise<void> {
+  private async open(nativeId?: string): Promise<string> {
     const handshake = await this.request("initialize", { protocolVersion: 1, clientCapabilities: {} });
-    if (handshake.agentCapabilities?.promptCapabilities?.image !== true) {
-      throw new Error("当前 agy CLI 的 ACP 接口不支持图片，请更新 agy。");
-    }
+    this.supportsImages = handshake.agentCapabilities?.promptCapabilities?.image === true;
 
     const workspace = { cwd: this.cwd, mcpServers: [] };
     const session = nativeId
@@ -50,16 +49,23 @@ export class AgyAcpTurn {
     }
     this.sessionId = sessionId;
     this.publish({ event: "init", conversation_id: sessionId });
-    if (model) await this.request("session/set_config_option", { sessionId, configId: "model", value: model });
     await this.request("session/set_config_option", { sessionId, configId: "mode", value: "accept-edits" });
+    return sessionId;
+  }
 
+  async prompt(content: string, images: readonly AgyImage[], model?: string, nativeId?: string): Promise<void> {
+    const sessionId = this.sessionId ?? await this.open(nativeId);
+    if (images.length && !this.supportsImages) throw new Error("当前 agy CLI 的 ACP 接口不支持图片，请更新 agy。");
+    if (model && model !== this.model) {
+      await this.request("session/set_config_option", { sessionId, configId: "model", value: model });
+      this.model = model;
+    }
     const result = await this.request("session/prompt", { sessionId }, (id) => this.writePrompt(id, sessionId, content, images));
     const stopReason = result.stopReason;
     const success = stopReason === "end_turn" || stopReason === "stop_sequence";
     this.publish({ event: "result", result: { status: success ? "SUCCESS" : "ERROR",
-      ...(!success ? { error: `agy 图片轮次提前结束（${stopReason ?? "unknown"}）。` } : {}),
+      ...(!success ? { error: `agy 轮次提前结束（${stopReason ?? "unknown"}）。` } : {}),
     } });
-    this.input.end();
   }
 
   receive(record: any): void {
@@ -84,20 +90,22 @@ export class AgyAcpTurn {
     } else pending.resolve(record.result ?? {});
   }
 
-  cancel(): boolean {
-    this.cancelled = true;
-    if (!this.promptSent || !this.pending || !this.sessionId) return false;
+  resetResponse(): void { this.responseIndex = undefined; }
+
+  shutdown(): void {
+    this.close();
+    if (!this.sessionId || !this.input.writable) return;
     this.input.write(`${JSON.stringify({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: this.sessionId } })}\n`);
-    return true;
   }
 
   close(): void {
+    this.closed = true;
     this.pending?.reject(new Error("agy ACP 连接已关闭。"));
     this.pending = undefined;
   }
 
   private request(method: string, params: Record<string, unknown>, send?: (id: number) => Promise<void>): Promise<any> {
-    if (this.cancelled) return Promise.reject(new Error("agy ACP 请求已取消。"));
+    if (this.closed) return Promise.reject(new Error("agy ACP 连接已关闭。"));
     const id = ++this.nextRequest;
     const reply = new Promise<any>((resolve, reject) => { this.pending = { id, resolve, reject }; });
     const write = send ? send(id) : this.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
@@ -109,6 +117,12 @@ export class AgyAcpTurn {
   }
 
   private async writePrompt(id: number, sessionId: string, content: string, images: readonly AgyImage[]): Promise<void> {
+    if (!images.length) {
+      await this.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "session/prompt",
+        params: { sessionId, prompt: [{ type: "text", text: content }] },
+      })}\n`);
+      return;
+    }
     // ACP expects one JSON line. Stream the image bytes to avoid holding all attachments in memory.
     await this.write(`{"jsonrpc":"2.0","id":${id},"method":"session/prompt","params":{"sessionId":${JSON.stringify(sessionId)},"prompt":[`);
     if (content) await this.write(`${JSON.stringify({ type: "text", text: content })},`);
@@ -118,10 +132,17 @@ export class AgyAcpTurn {
       await this.write('"}');
     }
     await this.write("]}}\n");
-    this.promptSent = true;
   }
 
   private update(update: any): void {
+    if (update?.sessionUpdate === "usage_update") {
+      this.publish({ event: "usage" });
+      return;
+    }
+    if (update?.sessionUpdate === "agent_thought_chunk") {
+      this.publish({ event: "activity" });
+      return;
+    }
     if (update?.sessionUpdate === "agent_message_chunk" && typeof update.content?.text === "string") {
       this.responseIndex ??= ++this.stepIndex;
       this.publish({ event: "step_update", step_update: { step_type: "agent_response", step_index: this.responseIndex,
@@ -142,9 +163,10 @@ export class AgyAcpTurn {
     const output = Array.isArray(update.content) ? update.content.flatMap((part: any) =>
       part.type === "content" && part.content?.type === "text" ? [part.content.text] : []).join("\n") : "";
     tool.output = update.rawOutput ?? (output || tool.output);
-    this.publish({ event: "step_update", step_update: { step_type: "tool", step_index: tool.index,
-      state: Object.hasOwn(toolStates, update.status) ? toolStates[update.status] : "ACTIVE",
+    const state = Object.hasOwn(toolStates, update.status) ? toolStates[update.status] : "ACTIVE";
+    this.publish({ event: "step_update", step_update: { step_type: "tool", step_index: tool.index, state,
       tool_info: { name: tool.name, parameters: tool.parameters, output: tool.output },
     } });
+    if (state !== "ACTIVE") this.tools.delete(update.toolCallId);
   }
 }
