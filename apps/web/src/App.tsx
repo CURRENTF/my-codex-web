@@ -418,9 +418,6 @@ export function App() {
     setSessionCreateError(null);
     try {
       const target = sessionCreationProjectId(projectId, selected?.projectId, preferences?.lastProjectId, projects); if (!target) { addProject(); return; }
-      if (sourceThreadId && backend === "agy" && useAttachmentDrafts.getState().drafts[sourceThreadId]?.attachments.some((attachment) => attachment.kind === "image")) {
-        throw new Error("agy 暂不支持图片附件，请先移除图片后再切换。");
-      }
       // The selected backend validates its own configuration. Probing every CLI
       // here made even Codex creation wait for unrelated backend processes.
       const catalogModels = models ?? client.getQueryData<BackendOption>(backendCatalogKey(backend))?.models

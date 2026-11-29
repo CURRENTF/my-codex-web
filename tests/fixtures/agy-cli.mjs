@@ -14,6 +14,44 @@ if (args.includes('-p')) {
   send({ status: 'SUCCESS', command: { data: { id: 'fixture-model' } } });
   process.exit(0);
 }
+if (args[0] === 'acp') {
+  const reply = (id, result) => send({ jsonrpc: '2.0', id, result });
+  let sessionId, historyFile, model, mode;
+  for await (const line of createInterface({ input: process.stdin })) {
+    const { id, method, params } = JSON.parse(line);
+    if (method === 'initialize') reply(id, { protocolVersion: 1, agentCapabilities: { promptCapabilities: { image: true } } });
+    if (method === 'session/new' || method === 'session/resume') {
+      sessionId = params.sessionId ?? randomUUID();
+      historyFile = `.fixture-agy-${sessionId}.json`;
+      if (method === 'session/resume') readFileSync(historyFile);
+      reply(id, { sessionId });
+    }
+    if (method === 'session/set_config_option') {
+      if (params.configId === 'model') model = params.value;
+      if (params.configId === 'mode') mode = params.value;
+      reply(id, {});
+    }
+    if (method === 'session/prompt') {
+      const image = params.prompt.find(part => part.type === 'image');
+      const png = Buffer.from(image?.data ?? '', 'base64');
+      const valid = sessionId === params.sessionId && model === 'fixture-model' && mode === 'accept-edits'
+        && args.includes('--dangerously-skip-permissions') && image?.mimeType === 'image/png'
+        && png.subarray(0, 8).toString('hex') === '89504e470d0a1a0a';
+      if (!valid) {
+        send({ jsonrpc: '2.0', id, error: { code: -32602, message: 'Invalid image prompt' } });
+        continue;
+      }
+      const text = 'Saw the image';
+      const promptText = params.prompt.find(part => part.type === 'text')?.text;
+      let previous = [];
+      try { previous = JSON.parse(readFileSync(historyFile, 'utf8')); } catch {}
+      writeFileSync(historyFile, JSON.stringify([...previous, promptText ?? text]));
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } } });
+      reply(id, { stopReason: 'end_turn' });
+    }
+  }
+  process.exit(0);
+}
 const id = args.includes('--conversation') ? arg('--conversation') : randomUUID();
 const file = `.fixture-agy-${id}.json`;
 let history = [];

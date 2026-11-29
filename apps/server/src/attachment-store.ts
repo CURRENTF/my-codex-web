@@ -45,7 +45,7 @@ function safeFilename(value: string): string {
   return (cleaned || "attachment").slice(0, 160);
 }
 
-function imageMimeFromName(filename: string): string | null {
+export function imageMimeFromName(filename: string): string | null {
   const extension = path.extname(filename).toLocaleLowerCase();
   return ({
     ".png": "image/png",

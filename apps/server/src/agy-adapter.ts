@@ -3,7 +3,8 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { AdapterEvent, AttachmentReference, ListSessionsInput, SessionSettings } from "@codex-web/codex-adapter";
-import type { BackendOption, ModelOption, SessionCost, SessionItem, SessionThread, SessionTurn } from "@codex-web/shared-types";
+import type { BackendOption, ModelOption, SessionCost, SessionItem, SessionThread, SessionTurn, UserMessagePart } from "@codex-web/shared-types";
+import { imageMimeFromName } from "./attachment-store.js";
 import { AgyProcess, agyQuery } from "./agy-process.js";
 
 interface SavedSession { thread: SessionThread; settings: SessionSettings; nativeId?: string; threadSource: string; archived: boolean }
@@ -98,12 +99,21 @@ export class AgyAdapter extends EventEmitter {
   async startTurn(id: string, _cwd: string, text: string, settings: SessionSettings, clientId: string, skills: readonly unknown[] = [], attachments: readonly AttachmentReference[] = []) {
     if (this.disposed) throw new Error("agy backend stopped");
     if (skills.length) unsupported("Web Skill 选择；可使用 agy 原生 Skill 命令");
-    if (attachments.some((a) => a.kind === "image")) unsupported("图片附件；当前仅支持文本和文件路径附件");
     if (this.live.has(id)) throw Object.assign(new Error("agy session already running"), { statusCode: 409 });
     this.assertSettings(settings);
+    const images = attachments.filter((a) => a.kind === "image").map((a) => {
+      const mimeType = imageMimeFromName(a.path);
+      if (!mimeType) return unsupported(`图片格式（${a.name}）`);
+      return { path: a.path, mimeType };
+    });
+    const files = attachments.filter((a) => a.kind === "file");
+    const userContent: UserMessagePart[] = [
+      ...(text ? [{ type: "text" as const, text }] : []),
+      ...attachments.map((a): UserMessagePart => ({ type: a.kind === "image" ? "localImage" : "mention", name: a.name, path: a.path })),
+    ];
     const saved = this.require(id); saved.settings = { ...saved.settings, ...settings, backend: "agy" };
     const turn: SessionTurn = { id: randomUUID(), status: "inProgress", startedAt: Math.floor(Date.now() / 1000), completedAt: null, durationMs: null,
-      items: [{ type: "userMessage", id: clientId, clientId, content: [{ type: "text", text }] }] };
+      items: [{ type: "userMessage", id: clientId, clientId, content: userContent }] };
     saved.thread.turns.push(turn); saved.thread.preview ||= text.slice(0, 160); saved.thread.updatedAt = Math.floor(Date.now() / 1000);
     this.save(saved);
     const process = new AgyProcess(this.command, saved.thread.cwd);
@@ -117,8 +127,8 @@ export class AgyAdapter extends EventEmitter {
         interrupted || success ? undefined : failure ?? toolFailure ?? (typeof result?.error === "string" ? result.error : "agy 未返回成功的最终结果，请检查 CLI 登录、权限或服务状态。"));
     });
     this.publish({ type: "turnStarted", threadId: id, turn });
-    const content = text + (attachments.length ? `\n\nAttached local files:\n${attachments.map((a) => `${a.name}: ${a.path}`).join("\n")}` : "");
-    process.start([...(saved.settings.model ? ["--model", saved.settings.model] : []), ...(saved.nativeId ? ["--conversation", saved.nativeId] : [])], content);
+    const content = text + (files.length ? `\n\nAttached local files:\n${files.map((a) => `${a.name}: ${a.path}`).join("\n")}` : "");
+    process.start(content, images, saved.settings.model ?? undefined, saved.nativeId);
     return { turn: structuredClone(turn) };
   }
   private handleRecord(saved: SavedSession, live: LiveTurn, event: any) {

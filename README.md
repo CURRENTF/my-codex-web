@@ -110,13 +110,13 @@ agy 需要在服务所在机器单独安装，并以服务运行用户完成登�
 3. 检查服务的 `HOME`、`PATH`、代理环境与测试命令一致。systemd 不会自动读取交互式 shell 的配置；修改服务环境后需要重启 Web。认证错误、模型权限错误、代理出口或区域限制都可能导致“能列出模型，但不能回答”。
 4. 迁移时分别处理 CLI、登录凭证、模型设置和所需扩展；只复制 Web 仓库不会迁移用户环境。凭据通过受信任通道传输并限制文件权限，勿提交到 Git；不要覆盖目标机器已有会话或照搬源机器的绝对路径。已有会话的迁移另按下文的数据要求处理。
 
-agy 每轮运行独立 CLI 进程，通过 `--input-format stream-json` / `--output-format stream-json` 传递消息与事件，用明确的 `--conversation` ID 恢复原生上下文，不使用会续接最近对话的 `--continue`。Web 显示历史和原生 ID 映射保存在 `CODEX_WEB_DATA_DIR/agy`；原生上下文仍由 agy 管理，备份或迁移时需同时保留 agy 自身的会话数据。只展示从 Web 创建的会话，不导入已有 CLI 历史。
+agy 每轮运行独立 CLI 进程。文本轮次使用 `stream-json`，带图片的轮次使用 `agy acp` 发送原生图片内容，两种方式共用同一个原生会话 ID。图片需要支持图像输入的模型和支持图片的 ACP 接口，已用 agy 1.5.18 验证。Web 显示历史和原生 ID 映射保存在 `CODEX_WEB_DATA_DIR/agy`；原生上下文仍由 agy 管理，迁移时需同时保留 agy 自身的会话数据。Web 只展示从 Web 创建的会话。
 
 输入框权限入口统一使用带盾牌图标的菜单：Codex 可切换权限，pi 和 agy 显示 Full Access，后两者只列出当前支持的原生模式。模型只有一个 effort（例如 agy 的 Gemini 档位已包含在模型名中）时隐藏 effort 选择；有多个档位的模型仍可选择。
 
 目前支持流式回复、工具步骤、模型选择、续聊、停止、排队发送、重命名、归档、文件路径附件和定时轮询。停止先发送 SIGINT，等待 CLI 结束后才允许下一轮；无响应时终止该进程组并明确报告停止未确认。单个进程异常不会中断其他后端；无最终结果、异常退出或超时不会当作成功。
 
-agy 仅支持 Full Access：每轮以 `--mode accept-edits --dangerously-skip-permissions` 启动 CLI，文件操作与命令均无需逐次审批。新建和已有 agy 对话的后续轮次统一使用此模式，界面不提供 headless 下无法完成命令审批的 Accept Edits 选项。Web 不桥接 agy 单项审批，也不提供 Codex 的只读／工作区沙箱。命令被拒绝时展示原生工具错误；即使 CLI 返回 `SUCCESS`，若没有最终回复且最后一个工具失败，Web 仍将该轮标为失败，旧版保存的同类空白完成记录也会在加载时纠正。暂不开放图片附件、Steer、Web 上下文压缩、Goal、Review、Fork、Side Chat、子代理面板、Web Skill 选择和美元费用估算。
+agy 仅支持 Full Access。文本轮次使用 `--mode accept-edits --dangerously-skip-permissions`，图片轮次以 `agy acp --dangerously-skip-permissions` 启动并在 ACP 中设置 `accept-edits`。文件操作与命令均无需逐次审批。Web 不桥接 agy 单项审批，也不提供 Codex 的只读／工作区沙箱。命令被拒绝时展示原生工具错误。若没有最终回复且最后一个工具失败，Web 会将该轮标为失败，旧版保存的同类空白完成记录也会在加载时纠正。暂不开放 Steer、Web 上下文压缩、Goal、Review、Fork、Side Chat、子代理面板、Web Skill 选择和美元费用估算。
 
 可选真实 CLI 冒烟测试（会使用已登录 agy 的模型额度，仅操作临时测试目录）：`RUN_AGY_INTEGRATION=1 npx vitest run tests/integration/agy-native.test.ts`。普通 `npm test` 使用隔离的 CLI 协议 fixture，不依赖 agy 安装、凭据或网络。
 

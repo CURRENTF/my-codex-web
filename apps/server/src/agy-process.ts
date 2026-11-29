@@ -1,5 +1,6 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { AgyAcpTurn, type AgyImage } from "./agy-acp.js";
 
 /** Read-only CLI commands. Diagnostics may contain credentials; never return raw stderr. */
 export function agyQuery(command: string, cwd: string, args: string[]): Promise<any> {
@@ -18,6 +19,7 @@ export function agyQuery(command: string, cwd: string, args: string[]): Promise<
 /** One process per turn; native conversation IDs carry context across processes. */
 export class AgyProcess extends EventEmitter {
   private child?: ChildProcessWithoutNullStreams;
+  private acp?: AgyAcpTurn;
   private buffer = "";
   private closed = false;
   private stopping = false;
@@ -31,8 +33,12 @@ export class AgyProcess extends EventEmitter {
   constructor(private readonly command: string, private readonly cwd: string) {
     super(); this.done = new Promise((resolve) => { this.resolveDone = resolve; });
   }
-  start(args: string[], content: string): void {
-    this.child = spawn(this.command, ["--mode", "accept-edits", "--dangerously-skip-permissions", "--input-format", "stream-json", "--output-format", "stream-json", ...args], {
+  start(content: string, images: readonly AgyImage[], model?: string, nativeId?: string): void {
+    const args = images.length ? ["acp", "--dangerously-skip-permissions"] : [
+      "--mode", "accept-edits", "--dangerously-skip-permissions", "--input-format", "stream-json", "--output-format", "stream-json",
+      ...(model ? ["--model", model] : []), ...(nativeId ? ["--conversation", nativeId] : []),
+    ];
+    this.child = spawn(this.command, args, {
       cwd: this.cwd, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32",
     });
     const child = this.child;
@@ -54,29 +60,41 @@ export class AgyProcess extends EventEmitter {
       }
     });
     child.on("error", () => this.fail("无法启动 agy，请检查 CODEX_WEB_AGY_BIN 和服务用户的 CLI 安装。"));
-    child.stdin.on("error", () => this.fail("agy 输入连接已关闭。"));
+    child.stdin.on("error", () => { if (!this.acp || !this.stopping) this.fail("agy 输入连接已关闭。"); });
     child.on("close", (code, signal) => {
       if (this.buffer.trim() && !this.failure) this.record(this.buffer.trim());
       this.closed = true; clearTimeout(this.forceTimer); clearTimeout(this.killTimer);
+      this.acp?.close();
       try { this.emit("finished", { result: this.result, stopped: this.stopping, failure: this.failure, exitOk: code === 0 && !signal }); }
       finally { this.resolveDone(); }
     });
-    // EOF makes this exactly one turn. It also avoids shell quoting and argv size limits.
-    child.stdin.end(`${JSON.stringify({ event: "user", message: { content } })}\n`);
+    if (images.length) {
+      this.acp = new AgyAcpTurn(child.stdin, this.cwd, (record) => this.publish(record));
+      void this.acp.run(content, images, model, nativeId).catch((error: Error) => {
+        if (!this.closed && !this.stopping) this.fail(error.message);
+      });
+    } else {
+      // EOF makes this exactly one turn. It also avoids shell quoting and argv size limits.
+      child.stdin.end(`${JSON.stringify({ event: "user", message: { content } })}\n`);
+    }
   }
   private record(line: string): void {
     try {
       const record = JSON.parse(line);
-      if (record.event === "result") this.result = record.result;
-      this.emit("record", record);
+      if (this.acp) this.acp.receive(record);
+      else this.publish(record);
     } catch { this.fail("无法解析或保存 agy 流式输出。"); }
+  }
+  private publish(record: any): void {
+    if (record.event === "result") this.result = record.result;
+    this.emit("record", record);
   }
   private fail(message: string) { this.failure ??= message; void this.stop(); }
   async stop(): Promise<void> {
     if (this.closed) return;
     if (!this.stopping) {
       this.stopping = true;
-      this.signal("SIGINT");
+      if (this.failure || !this.acp?.cancel()) this.signal("SIGINT");
       this.forceTimer = setTimeout(() => {
         this.failure ??= "agy 未确认停止，已终止其进程组；请检查外部工具是否仍在运行。";
         this.signal("SIGTERM", true);

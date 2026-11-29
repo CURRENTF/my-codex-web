@@ -226,12 +226,8 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
 
   const uploadFiles = useCallback((files: readonly File[]) => {
     if (fileInput.current) fileInput.current.value = "";
-    if (backend === "agy" && files.some((file) => file.type.startsWith("image/"))) {
-      setFeedback({ tone: "error", text: "agy 当前不支持图片附件，请添加文本或其他文件。" });
-      return Promise.resolve();
-    }
     return useAttachmentDrafts.getState().upload(threadId, files);
-  }, [threadId, backend]);
+  }, [threadId]);
 
   const removeAttachment = useCallback(async (attachment: UploadedAttachment) => {
     setAttachments((current) => current.filter((candidate) => candidate.id !== attachment.id));
@@ -587,7 +583,7 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
           {pendingUploads.map((upload) => <div className="attachment-chip uploading" key={upload.id}><span className="attachment-file-icon"><SpinnerGap className="spinning" size={18} /></span><span className="attachment-copy"><strong>{upload.name}</strong><small>正在上传</small></span></div>)}
         </div>}
         {draggingFiles && <div className="attachment-drop-hint"><Paperclip size={18} />松开即可添加附件</div>}
-        <textarea aria-label="消息" onBlur={() => setConfirmedDraft(null)} onCompositionStart={() => setConfirmedDraft(null)} ref={bindTextarea} value={draft} rows={2} disabled={blocked} onChange={(event) => { rememberSteerIntent(); setResolutionMessage(null); setFeedback(null); setDismissedMenuDraft(null); setDraft(threadId, event.target.value); setCursor(event.target.selectionStart); }} onPaste={(event) => { const files = [...event.clipboardData.files]; if (files.length) { event.preventDefault(); void uploadFiles(files); } }} onSelect={(event) => setCursor(event.currentTarget.selectionStart)} onClick={(event) => setCursor(event.currentTarget.selectionStart)} onKeyUp={(event) => setCursor(event.currentTarget.selectionStart)} onKeyDown={handleKeyDown} placeholder={uncertainTurnStart ? "请先核实上一条消息是否执行" : disconnected || blocked ? undefined : running && deliveryMode === "queue" ? "输入排队需求；可连续加入多条" : running ? "追加到当前 Turn；Slash 命令会排队执行" : !codexFeatures ? (backend === "agy" ? "输入消息；可添加文件，/ 执行命令" : "输入消息；可添加图片或文件，/ 执行命令") : "输入消息；可粘贴图片或添加文件，$ 调用 Skill，/ 执行命令"} />
+        <textarea aria-label="消息" onBlur={() => setConfirmedDraft(null)} onCompositionStart={() => setConfirmedDraft(null)} ref={bindTextarea} value={draft} rows={2} disabled={blocked} onChange={(event) => { rememberSteerIntent(); setResolutionMessage(null); setFeedback(null); setDismissedMenuDraft(null); setDraft(threadId, event.target.value); setCursor(event.target.selectionStart); }} onPaste={(event) => { const files = [...event.clipboardData.files]; if (files.length) { event.preventDefault(); void uploadFiles(files); } }} onSelect={(event) => setCursor(event.currentTarget.selectionStart)} onClick={(event) => setCursor(event.currentTarget.selectionStart)} onKeyUp={(event) => setCursor(event.currentTarget.selectionStart)} onKeyDown={handleKeyDown} placeholder={uncertainTurnStart ? "请先核实上一条消息是否执行" : disconnected || blocked ? undefined : running && deliveryMode === "queue" ? "输入排队需求；可连续加入多条" : running ? "追加到当前 Turn；Slash 命令会排队执行" : !codexFeatures ? "输入消息；可添加图片或文件，/ 执行命令" : "输入消息；可粘贴图片或添加文件，$ 调用 Skill，/ 执行命令"} />
         <div className="composer-toolbar">
           <AccessModeSelect className="access-control" backend={backend} value={accessMode} onValueChange={(next) => { effectiveSettings.current = { ...effectiveSettings.current, accessMode: next }; setAccessMode(next); onAccessModeChange?.(next); persistAccessMode.mutate(next); }} disabled={running || blocked} />
           <div className="composer-controls">
@@ -599,7 +595,7 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
             <div className="composer-actions">
               {!compact && <PromptSchedule key={threadId} threadId={threadId} />}
               <input ref={fileInput} className="attachment-input" type="file" multiple tabIndex={-1} aria-hidden="true" onChange={(event) => void uploadFiles([...(event.target.files ?? [])])} />
-              <button type="button" className="attachment-picker" aria-label={backend === "agy" ? "添加文件" : "添加图片或文件"} data-tooltip={backend === "agy" ? "添加文件" : "添加图片或文件"} disabled={blocked || uploadingCount > 0 || attachments.length >= MAX_ATTACHMENTS} onClick={() => fileInput.current?.click()}>{uploadingCount > 0 ? <SpinnerGap className="spinning" size={16} /> : <Paperclip size={16} />}</button>
+              <button type="button" className="attachment-picker" aria-label="添加图片或文件" data-tooltip="添加图片或文件" disabled={blocked || uploadingCount > 0 || attachments.length >= MAX_ATTACHMENTS} onClick={() => fileInput.current?.click()}>{uploadingCount > 0 ? <SpinnerGap className="spinning" size={16} /> : <Paperclip size={16} />}</button>
               <div className={`composer-running-controls ${running ? "is-active" : "is-idle"}`}>
                 {supportsSteer && <button type="button" className={`delivery-mode-toggle ${deliveryMode}`} role="switch" aria-checked={deliveryMode === "queue"} aria-label={running ? `需求发送方式：${deliveryMode === "queue" ? "排队" : "Steer"}` : "需求发送方式当前不可用，没有正在运行的 Turn"} data-tooltip={running ? deliveryMode === "queue" ? "排队：当前 Turn 完成后自动发送" : "Steer：立即追加到当前 Turn" : "当前没有正在运行的 Turn"} disabled={!running} onClick={() => { const next = deliveryMode === "steer" ? "queue" : "steer"; setDeliveryMode(next); if (next === "queue") steerDraftTurnId.current = null; }}><span className="delivery-mode-track" aria-hidden="true"><span /></span></button>}
               </div>

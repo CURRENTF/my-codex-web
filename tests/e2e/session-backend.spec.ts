@@ -11,6 +11,7 @@ test("switches empty-session backends and creates without waiting for catalog or
   let releaseReads = () => {};
   const readGate = new Promise<void>((resolve) => { releaseReads = resolve; });
   let catalogRequests = 0;
+  const imageData = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
   await page.addInitScript(() => {
     localStorage.setItem("codex-web:composer-preferences:v1", JSON.stringify({ version: 1, state: { defaultBackend: "pi", askBackendOnNewSession: false } }));
   });
@@ -56,19 +57,10 @@ test("switches empty-session backends and creates without waiting for catalog or
     const creationMs = Date.now() - start;
     await page.getByRole("textbox", { name: "消息", exact: true }).fill("keep my draft");
     await page.locator(".attachment-input").setInputFiles({ name: "draft.txt", mimeType: "text/plain", buffer: Buffer.from("draft attachment") });
-    await expect(page.locator(".attachment-chip")).toContainText("draft.txt");
+    await expect(page.locator(".attachment-chip.file")).toContainText("draft.txt");
     const sessionCount = await page.evaluate(async () => (await fetch("/api/sessions").then((response) => response.json())).length);
-    const beforeImageSwitch = page.url();
-    await page.locator(".attachment-input").setInputFiles({ name: "draft.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64") });
+    await page.locator(".attachment-input").setInputFiles({ name: "draft.png", mimeType: "image/png", buffer: Buffer.from(imageData, "base64") });
     await expect(page.locator(".attachment-chip")).toHaveCount(2);
-    await selector.getByRole("button", { name: "使用 agy 后端" }).click();
-    await expect(page.getByRole("alert")).toContainText("请先移除图片后再切换");
-    await expect(page).toHaveURL(beforeImageSwitch);
-    await selector.getByRole("button", { name: "使用 pi 后端" }).click();
-    await expect(page.locator(".backend-switch-error")).toHaveCount(0);
-    await expect(page.getByRole("textbox", { name: "消息", exact: true })).toHaveValue("keep my draft");
-    await page.getByRole("button", { name: "移除附件 draft.png", exact: true }).click();
-    await expect(page.locator(".attachment-chip")).toHaveCount(1);
     const switching = Date.now();
     await selector.getByRole("button", { name: "使用 agy 后端" }).click();
     await expect(page).toHaveURL(/\/sessions\/agy:/, { timeout: 5_000 });
@@ -84,7 +76,8 @@ test("switches empty-session backends and creates without waiting for catalog or
     await page.keyboard.press("Escape");
     await expect(page.getByRole("button", { name: "Reasoning effort", exact: true })).toHaveCount(0);
     await expect(page.getByRole("textbox", { name: "消息", exact: true })).toHaveValue("keep my draft");
-    await expect(page.locator(".attachment-chip")).toContainText("draft.txt");
+    await expect(page.locator(".attachment-chip.file")).toContainText("draft.txt");
+    await expect(page.locator(".attachment-chip img[alt='draft.png']")).toBeVisible();
     const switchingMs = Date.now() - switching;
     const agyUrl = page.url();
     expect(await page.evaluate(async () => (await fetch("/api/sessions").then((response) => response.json())).length)).toBe(sessionCount);
@@ -97,7 +90,7 @@ test("switches empty-session backends and creates without waiting for catalog or
     await expect(page.getByRole("alert")).toContainText("pi 尚未登录");
     await expect(page).toHaveURL(agyUrl);
     await expect(page.getByRole("textbox", { name: "消息", exact: true })).toHaveValue("keep my draft");
-    await expect(page.locator(".attachment-chip")).toContainText("draft.txt");
+    await expect(page.locator(".attachment-chip.file")).toContainText("draft.txt");
     await selector.getByRole("button", { name: "使用 agy 后端" }).click();
     await expect(page.locator(".backend-switch-error")).toHaveCount(0);
     await page.unroute("**/api/sessions/*/backend");
@@ -171,6 +164,18 @@ test("switches empty-session backends and creates without waiting for catalog or
       const session = await fetch(`/api/sessions/${id}`).then((response) => response.json());
       return session.thread.turns[0]?.status;
     }, threadId)).toBe("completed");
+
+    await page.getByRole("textbox", { name: "消息", exact: true }).evaluate((input, data) => {
+      const bytes = Uint8Array.from(atob(data), (value) => value.charCodeAt(0));
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([bytes], "diagram.png", { type: "image/png" }));
+      input.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }));
+    }, imageData);
+    await expect(page.locator(".attachment-chip img[alt='diagram.png']")).toBeVisible();
+    await page.getByRole("button", { name: "发送或执行命令", exact: true }).click();
+    await expect(page.getByText("Saw the image", { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.locator(".user-message img[alt='diagram.png']")).toBeVisible();
 
     // A plugin-initiated run is visible through the same live UI as user turns.
     await page.locator(".sidebar").getByRole("button", { name: "新建 Session", exact: true }).click();

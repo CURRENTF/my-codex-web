@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -35,7 +35,11 @@ describe("agy backend", () => {
     await agy.stop();
     const restored = new AgyAdapter(directory, fixture); cleanups.push(() => restored.stop());
     expect(await restored.readSession(id)).toEqual(before);
-    await restored.startTurn(id, directory, "recall", settings, "user-2");
+    const image = path.join(directory, "draft.png");
+    await writeFile(image, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64"));
+    await restored.startTurn(id, directory, "", settings, "user-2", [], [{ kind: "image", name: "draft.png", path: image }]);
+    expect((await settled(restored, id)).items).toContainEqual(expect.objectContaining({ type: "agentMessage", text: "Saw the image" }));
+    await restored.startTurn(id, directory, "recall", settings, "user-3");
     expect((await settled(restored, id)).items).toContainEqual(expect.objectContaining({ type: "agentMessage", text: "ORCHID\n" }));
   });
   it("uses native Full Access for new conversations and existing conversations after restart", async () => {
@@ -68,7 +72,6 @@ describe("agy backend", () => {
   it("rejects unsupported capabilities without creating a turn", async () => {
     const { agy, directory, id } = await setup();
     await expect(agy.startTurn(id, directory, "bad", { ...settings, accessMode: "readOnly" }, "user")).rejects.toThrow("沙箱");
-    await expect(agy.startTurn(id, directory, "bad", settings, "user", [], [{ kind: "image", path: "/tmp/x.png", name: "x" } as never])).rejects.toThrow("图片");
     await expect(agy.steerTurn(id, "turn", "bad")).rejects.toThrow("Steer");
     expect((await agy.readSession(id)).turns).toEqual([]);
   });
