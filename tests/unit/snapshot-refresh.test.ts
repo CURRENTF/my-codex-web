@@ -113,6 +113,21 @@ describe("live event reconnection", () => {
     } finally { connection.dispose(); }
   });
 
+  it("refreshes the snapshot when the first ready marker resets after a server restart", async () => {
+    const loadSnapshot = vi.fn(async () => snapshot(2));
+    const connection = setup(loadSnapshot);
+    try {
+      const initial = connection.sockets[0]!;
+      initial.onopen?.();
+      initial.send(ready(1));
+      initial.send(rescanned(3));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(loadSnapshot).toHaveBeenCalledOnce();
+      expect(connection.applySnapshot).toHaveBeenCalledWith(snapshot(2));
+      expect(connection.onEvent.mock.calls.map(([event]) => event.seq)).toEqual([3]);
+    } finally { connection.dispose(); }
+  });
+
   it("detects password expiry when a replacement socket cannot open", async () => {
     const loadSnapshot = vi.fn(async () => { throw new ApiError("password required", 401, { error: "password_required" }); });
     const connection = setup(loadSnapshot);

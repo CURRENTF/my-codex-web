@@ -294,6 +294,8 @@ export function App() {
     const result = await bootstrapQuery.refetch();
     if (result.error) throw result.error;
     setWebLoginExpired(false);
+    void client.invalidateQueries({ queryKey: ["sessions"] });
+    void client.invalidateQueries({ queryKey: ["session"] });
   }} />;
   if (!bootstrapData) return <main className="blocking-page"><div className="blocking-panel"><div className="blocking-icon"><TerminalWindow size={28} /></div><h1>服务初始化失败</h1><p>{bootstrapQuery.error?.message}</p><button className="button primary" onClick={() => bootstrapQuery.refetch()}>重试</button></div></main>;
   const gate = bootstrapGate(bootstrapData.connection.state, bootstrapData.authReady);

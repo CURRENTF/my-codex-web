@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ArrowUp, ClockCounterClockwise, Command, Cube, Lightning, Paperclip, SpinnerGap, Square, WarningCircle, X } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AccessMode, ContextUsage, Goal, ModelOption, Project, RuntimeState, SessionSettings, SessionTurn, UploadedAttachment } from "@codex-web/shared-types";
-import { ApiError, api, endpoints, newClientRequestId } from "../lib/api";
+import { ApiError, api, endpoints, newClientRequestId, type SessionPayload } from "../lib/api";
 import { emptyAttachmentDraft, MAX_ATTACHMENTS, useAttachmentDrafts } from "../features/composer/attachment-drafts";
 import { isSupportedSlashCommand, parseSlashCommand, referencedSkillNames, type SlashCommandName } from "../features/composer/composer-commands";
 import { expectedSteerTurnId, isTurnFinishedConflict } from "../features/composer/composer-intent";
@@ -183,10 +183,18 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
 
   const hasPayload = draft.trim().length > 0 || attachments.length > 0;
 
-  const persistAccessMode = useMutation({ mutationFn: (next: AccessMode) => api(`/api/sessions/${threadId}/settings`, {
-    method: "PATCH",
-    body: JSON.stringify({ accessMode: next, clientRequestId: requestId() }),
-  }) });
+  const persistAccessMode = useMutation({
+    mutationFn: async (next: AccessMode) => {
+      const settings = await api<SessionSettings>(`/api/sessions/${threadId}/settings`, {
+        method: "PATCH",
+        body: JSON.stringify({ accessMode: next, clientRequestId: requestId() }),
+      });
+      queryClient.setQueryData<SessionPayload>(["session", threadId], (current) => (
+        current ? { ...current, settings: { ...current.settings, ...settings } } : current
+      ));
+      return settings;
+    },
+  });
 
   const executeSlashCommand = useCallback(async (raw: string, clientRequestId = newClientRequestId()): Promise<SlashCommandExecutionResult> => {
     const parsed = parseSlashCommand(raw);

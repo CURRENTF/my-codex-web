@@ -1,6 +1,7 @@
 import type { BackendOption } from "@codex-web/shared-types";
 
 const CATALOG_TTL = 5 * 60_000;
+const UNAVAILABLE_TTL = 10_000;
 
 export class BackendCatalog {
   private cached?: { at: number; value: BackendOption; failed: boolean };
@@ -12,12 +13,13 @@ export class BackendCatalog {
   }
 
   private fresh(cached: NonNullable<BackendCatalog["cached"]>): boolean {
-    return Date.now() - cached.at < CATALOG_TTL;
+    const ttl = cached.failed || !cached.value.available ? UNAVAILABLE_TTL : CATALOG_TTL;
+    return Date.now() - cached.at < ttl;
   }
 
   describe(refresh: boolean): Promise<BackendOption> {
     const cached = this.cached;
-    if (!refresh && cached && !cached.failed && this.fresh(cached)) return Promise.resolve(cached.value);
+    if (!refresh && cached && !cached.failed && cached.value.available && this.fresh(cached)) return Promise.resolve(cached.value);
     return this.refresh();
   }
 

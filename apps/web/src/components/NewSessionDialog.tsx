@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowRight, CheckCircle, Cpu, TerminalWindow, ArrowClockwise } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
@@ -14,7 +14,16 @@ export function NewSessionDialog({ projectName, onClose, onCreate }: {
   const [backend, setBackend] = useState<BackendId>(() => useComposerPreferences.getState().defaultBackend);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const query = useQuery({ queryKey: ["backends"], queryFn: () => api<BackendOption[]>("/api/backends"), staleTime: 0 });
+  const forceRefresh = useRef(false);
+  const query = useQuery({
+    queryKey: ["backends"],
+    queryFn: () => {
+      const refresh = forceRefresh.current;
+      forceRefresh.current = false;
+      return api<BackendOption[]>(refresh ? "/api/backends?refresh=1" : "/api/backends");
+    },
+    staleTime: 0,
+  });
   const selected = query.data?.find((option) => option.id === backend);
   const create = async () => {
     if (!selected?.available || pending) return;
@@ -46,7 +55,7 @@ export function NewSessionDialog({ projectName, onClose, onCreate }: {
         </div>
         {error && <p className="dialog-error" role="alert">{error}</p>}
         <div className="dialog-actions backend-dialog-actions">
-          <button className="button secondary backend-refresh" disabled={query.isFetching || pending} onClick={() => void query.refetch()} aria-label="刷新后端状态"><ArrowClockwise size={15} className={query.isFetching ? "spinning" : undefined} />刷新状态</button>
+          <button className="button secondary backend-refresh" disabled={query.isFetching || pending} onClick={() => { forceRefresh.current = true; void query.refetch(); }} aria-label="刷新后端状态"><ArrowClockwise size={15} className={query.isFetching ? "spinning" : undefined} />刷新状态</button>
           <Dialog.Close asChild><button className="button secondary" disabled={pending}>取消</button></Dialog.Close>
           <button className="button primary" disabled={pending || query.isFetching || !selected?.available} onClick={() => void create()}>{pending ? "正在创建" : `使用 ${BACKEND_LABELS[backend]} 创建`}<ArrowRight size={15} /></button>
         </div>

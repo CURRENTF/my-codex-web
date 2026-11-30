@@ -4,6 +4,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { PiRpc } from "../../apps/server/src/backends/pi-rpc.js";
+import { BackendCatalog } from "../../apps/server/src/backends/backend-catalog.js";
 import * as agyProcess from "../../apps/server/src/backends/agy-process.js";
 const state = vi.hoisted(() => ({ directory: "" }));
 vi.mock("@codex-web/codex-adapter", async (original) => {
@@ -179,4 +180,26 @@ it("creates agy with isolated defaults and supports HTTP streaming lifecycle whi
   });
   const permissions = await server.app.inject({ method: "PATCH", url: `/api/sessions/${id}/settings`, headers: headers(), payload: { accessMode: "readOnly", clientRequestId: randomUUID() } });
   expect(permissions.statusCode).toBe(400);
+});
+
+it("forwards ?refresh=1 on /api/backends and does not long-cache unavailable catalogs", async () => {
+  const piProbe = vi.spyOn(server.adapter.pi, "describe");
+  const agyProbe = vi.spyOn(server.adapter.agy!, "describe");
+  try {
+    const response = await server.app.inject({ url: "/api/backends?refresh=1", headers: headers() });
+    expect(response.statusCode).toBe(200);
+    expect(piProbe).toHaveBeenCalledWith(true);
+    expect(agyProbe).toHaveBeenCalledWith(true);
+  } finally { piProbe.mockRestore(); agyProbe.mockRestore(); }
+
+  let attempt = 0;
+  const catalog = new BackendCatalog("pi", async () => {
+    attempt += 1;
+    return attempt === 1
+      ? { id: "pi", name: "pi", available: false, models: [], message: "not logged in" }
+      : { id: "pi", name: "pi", available: true, models: [{ id: "m1", model: "m1", displayName: "M1", description: "pi", isDefault: true, defaultReasoning: "off", supportedReasoning: [{ effort: "off" }], serviceTiers: [], defaultServiceTier: null, inputModalities: ["text"] }] };
+  });
+  expect((await catalog.describe(false)).available).toBe(false);
+  expect((await catalog.describe(false)).available).toBe(true);
+  expect(attempt).toBe(2);
 });

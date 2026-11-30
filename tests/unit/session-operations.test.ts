@@ -2731,12 +2731,14 @@ describe("session operation rules", () => {
     };
     const runtimes = {
       getSideChat: vi.fn((threadId: string) => threadId === "side-1" ? sideChat : undefined),
+      handleEvent: vi.fn(),
     };
     const service = new SessionService(repositories as never, new EventEmitter() as never, {} as never, runtimes as never);
     (service as unknown as { settings: Map<string, unknown> }).settings.set("side-1", { model: "gpt-test", reasoning: "high", accessMode: "fullAccess" });
 
     await expect(service.setAccessModeOverride("side-1", "readOnly")).resolves.toEqual({ model: "gpt-test", reasoning: "high", accessMode: "readOnly" });
     expect(repositories.setSessionAccessModeOverride).not.toHaveBeenCalled();
+    expect(runtimes.handleEvent).toHaveBeenCalledWith({ type: "settingsUpdated", threadId: "side-1", settings: { model: "gpt-test", reasoning: "high", accessMode: "readOnly" } });
   });
 
   it("enforces Side Chat capability restrictions in the service layer", async () => {

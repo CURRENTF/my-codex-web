@@ -45,7 +45,11 @@ export function registerSystemRoutes(app: FastifyInstance, { selfUpdater, servic
     reply.header("cache-control", "private, no-store");
     return adapter.codex.readAccountRateLimits();
   });
-  app.get("/api/backends", async () => adapter.describe());
+  app.get("/api/backends", async (request, reply) => {
+    reply.header("cache-control", "no-store");
+    const { refresh } = z.object({ refresh: z.enum(["0", "1"]).default("0") }).parse(request.query);
+    return adapter.describe(refresh === "1");
+  });
   app.get("/api/backends/:backendId", async (request, reply) => {
     reply.header("cache-control", "no-store");
     const backend = z.enum(BACKEND_IDS).parse((request.params as { backendId: string }).backendId);

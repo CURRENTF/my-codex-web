@@ -134,6 +134,7 @@ export class SessionService extends EventEmitter {
         const current = this.settings.get(threadId) ?? this.sessionSettings.getSettings(sideChat.parentThreadId);
         const settings = { ...current, accessMode };
         this.settings.set(threadId, settings);
+        this.runtimes.handleEvent?.({ type: "settingsUpdated", threadId, settings });
         return settings;
       }
       const mapping = this.requireMapping(threadId);
@@ -141,6 +142,7 @@ export class SessionService extends EventEmitter {
       const current = this.settings.get(threadId) ?? resolveSessionSettings(this.requireProject(mapping.project_id), {});
       const settings = { ...current, accessMode };
       this.settings.set(threadId, settings);
+      this.runtimes.handleEvent?.({ type: "settingsUpdated", threadId, settings });
       return settings;
     });
   }

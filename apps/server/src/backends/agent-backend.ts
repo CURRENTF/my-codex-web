@@ -58,8 +58,12 @@ export class BackendRouter extends EventEmitter implements AgentBackend {
     if (refresh && this.codex.connected) await this.codex.refreshModels();
     return this.describeCodex();
   }
-  async describe(): Promise<BackendOption[]> {
-    return Promise.all([this.describeBackend("codex"), this.describeBackend("pi"), ...(this.agy ? [this.describeBackend("agy")] : [])]);
+  async describe(refresh = false): Promise<BackendOption[]> {
+    return Promise.all([
+      this.describeBackend("codex", refresh),
+      this.describeBackend("pi", refresh),
+      ...(this.agy ? [this.describeBackend("agy", refresh)] : []),
+    ]);
   }
   describeForBootstrap(codexConnected = this.codex.connected): BackendOption[] {
     return [this.describeCodex(codexConnected), this.pi.describeForBootstrap(), ...(this.agy ? [this.agy.describeForBootstrap()] : [])];

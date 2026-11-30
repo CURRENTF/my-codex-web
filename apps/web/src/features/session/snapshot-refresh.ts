@@ -87,8 +87,8 @@ export function connectLiveEvents({
     };
     socket.onmessage = (message) => {
       const event = JSON.parse(message.data) as UiEvent;
-      // The first socket can reuse bootstrap if no events preceded its ready marker.
-      if (!reconnecting && event.type === "connection.ready" && event.seq > getLastEventSeq() + 1) refreshSnapshot();
+      // The first socket can reuse bootstrap only if the ready marker immediately follows it.
+      if (!reconnecting && event.type === "connection.ready" && event.seq !== getLastEventSeq() + 1) refreshSnapshot();
       if (bufferedEvents) bufferedEvents.push(event);
       else onEvent(event, refreshSnapshot);
     };
