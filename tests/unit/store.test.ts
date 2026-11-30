@@ -238,7 +238,7 @@ describe("queued user-message payload", () => {
 
 describe("live delta lifecycle", () => {
   it("clears a completed Item delta even when completedAtMs is absent", () => {
-    useAppStore.getState().consume({ seq: 1, type: "item.delta", threadId: "thread-1", emittedAt: 1, payload: { itemId: "agent-1", delta: "hello" } });
+    useAppStore.getState().consume({ seq: 1, type: "item.delta", threadId: "thread-1", emittedAt: 1, payload: { itemId: "agent-1", delta: "hello", kind: "agentMessage" } });
     expect(useAppStore.getState().deltas["agent-1"]).toBe("hello");
 
     useAppStore.getState().consume({ seq: 2, type: "item.upserted", threadId: "thread-1", emittedAt: 2, payload: { turnId: "turn-1", completed: true, item: { id: "agent-1", type: "agentMessage", text: "hello" } } });
@@ -247,7 +247,7 @@ describe("live delta lifecycle", () => {
   });
 
   it("ignores an event sequence that was already applied", () => {
-    const event = { seq: 7, type: "item.delta", threadId: "thread-1", emittedAt: 1, payload: { itemId: "agent-1", delta: "hello" } } as const;
+    const event = { seq: 7, type: "item.delta", threadId: "thread-1", emittedAt: 1, payload: { itemId: "agent-1", delta: "hello", kind: "agentMessage" } } as const;
     useAppStore.getState().consume(event);
     useAppStore.getState().consume(event);
 

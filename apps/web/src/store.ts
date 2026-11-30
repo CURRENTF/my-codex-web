@@ -1,12 +1,12 @@
 import { create } from "zustand";
 import { appStorageKey } from "./app-base";
-import type { AccessMode, PendingRequestSummary, SideChatRuntime, SubagentRuntime, ThreadRuntime, UiEvent, UploadedAttachment } from "@codex-web/shared-types";
+import type { AccessMode, ConnectionState, PendingRequestSummary, SideChatRuntime, SubagentRuntime, ThreadRuntime, UiEvent, UploadedAttachment } from "@codex-web/shared-types";
 import type { QueuedTurnBarrier } from "./queued-turn-barrier";
 
 interface AppStore {
-  codexConnectionState: "connected" | "connecting" | "disconnected";
+  codexConnectionState: ConnectionState;
   codexAvailable: boolean;
-  connectionState: "connected" | "connecting" | "disconnected";
+  connectionState: ConnectionState;
   lastEventSeq: number;
   runtimes: Record<string, ThreadRuntime>;
   sideChats: Record<string, SideChatRuntime>;
@@ -32,7 +32,7 @@ interface AppStore {
   applyQueuedSettings(threadId: string, settings: QueuedMessageSettings): void;
   setQueuedTurnBarrier(threadId: string, barrier: QueuedTurnBarrier | null): void;
   removeQueuedSubmission(threadId: string, clientRequestId: string, preserveOptimistic?: boolean): void;
-  initialize(runtimes: ThreadRuntime[], sideChats: SideChatRuntime[], deltas?: Record<string, string>, pendingRequests?: PendingRequestSummary[], connectionState?: "connected" | "connecting" | "disconnected", eventSeq?: number, sessionPrefills?: Record<string, string>, subagents?: SubagentRuntime[]): void;
+  initialize(runtimes: ThreadRuntime[], sideChats: SideChatRuntime[], deltas?: Record<string, string>, pendingRequests?: PendingRequestSummary[], connectionState?: ConnectionState, eventSeq?: number, sessionPrefills?: Record<string, string>, subagents?: SubagentRuntime[]): void;
   markDisconnected(): void;
   consume(event: UiEvent): void;
 }
@@ -455,20 +455,20 @@ export const useAppStore = create<AppStore>((set) => ({
     if (event.seq <= state.lastEventSeq) return state;
     const sequenced = { lastEventSeq: event.seq };
     if (event.type === "backend.connection.changed") {
-      const payload = event.payload as { backend: string; state: AppStore["connectionState"]; available?: boolean };
+      const payload = event.payload;
       if (payload.backend !== "codex") return sequenced;
       return { ...sequenced, codexConnectionState: payload.state, codexAvailable: payload.state === "connected" && payload.available !== false };
     }
     if (event.type === "connection.changed") {
-      const connectionState = (event.payload as { state?: AppStore["connectionState"] }).state;
+      const connectionState = event.payload.state;
       return connectionState ? { ...sequenced, connectionState } : sequenced;
     }
     if (event.type === "runtime.changed") {
-      const runtime = event.payload as ThreadRuntime;
+      const runtime = event.payload;
       return { ...sequenced, runtimes: { ...state.runtimes, [runtime.threadId]: runtime } };
     }
     if (event.type === "subagent.changed") {
-      const subagent = event.payload as SubagentRuntime;
+      const subagent = event.payload;
       return { ...sequenced, subagents: { ...state.subagents, [subagent.threadId]: subagent } };
     }
     if (event.type === "turn.started" && event.threadId) {
@@ -500,19 +500,19 @@ export const useAppStore = create<AppStore>((set) => ({
       };
     }
     if (event.type === "sideChat.created") {
-      const sideChat = event.payload as SideChatRuntime;
+      const sideChat = event.payload;
       return { ...sequenced, sideChats: { ...state.sideChats, [sideChat.threadId]: sideChat } };
     }
     if (event.type === "sideChat.closed" && event.sideChatId) {
       const sideChats = { ...state.sideChats }; delete sideChats[event.sideChatId]; return { ...sequenced, sideChats };
     }
     if (event.type === "item.delta") {
-      const payload = event.payload as { itemId?: string; delta?: string };
+      const payload = event.payload;
       if (!payload.itemId || !payload.delta) return sequenced;
       return { ...sequenced, deltas: { ...state.deltas, [payload.itemId]: (state.deltas[payload.itemId] ?? "") + payload.delta } };
     }
     if (event.type === "item.upserted") {
-      const payload = event.payload as { item?: { id?: string }; completedAtMs?: number; completed?: boolean };
+      const payload = event.payload;
       const itemId = payload.item?.id;
       if (!itemId || (!payload.completed && payload.completedAtMs === undefined) || state.deltas[itemId] === undefined) {
         return sequenced;
@@ -521,11 +521,11 @@ export const useAppStore = create<AppStore>((set) => ({
       return { ...sequenced, deltas };
     }
     if (event.type === "pendingRequest.created") {
-      const pending = event.payload as PendingRequestSummary;
+      const pending = event.payload;
       return { ...sequenced, pendingRequests: { ...state.pendingRequests, [pending.id]: pending } };
     }
     if (event.type === "pendingRequest.resolved") {
-      const { id } = event.payload as { id: string }; const pendingRequests = { ...state.pendingRequests }; delete pendingRequests[id]; return { ...sequenced, pendingRequests };
+      const { id } = event.payload; const pendingRequests = { ...state.pendingRequests }; delete pendingRequests[id]; return { ...sequenced, pendingRequests };
     }
     return sequenced;
   }),

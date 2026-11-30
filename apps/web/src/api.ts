@@ -1,4 +1,4 @@
-import type { BootstrapPayload, Goal, Preferences, Project, SelfUpdateStatus, ServiceRestartStatus, SessionItem, SessionSummary, SessionThread, SessionTurn, SkillOption, UploadedAttachment } from "@codex-web/shared-types";
+import type { BootstrapPayload, Goal, Preferences, Project, SelfUpdateStatus, ServiceRestartStatus, SessionItem, SessionSettings, SessionSummary, SessionThread, SessionTurn, SkillOption, UploadedAttachment } from "@codex-web/shared-types";
 
 import { appUrl } from "./app-base";
 
@@ -75,7 +75,7 @@ export interface SessionPayload {
   thread: CodexThread;
   goal: Goal | null;
   runtime: import("@codex-web/shared-types").ThreadRuntime;
-  settings: { model: string | null; reasoning: string | null; serviceTier: string | null; accessMode: import("@codex-web/shared-types").AccessMode };
+  settings: SessionSettings;
 }
 
 export type { Goal };

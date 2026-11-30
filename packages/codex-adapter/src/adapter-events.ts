@@ -1,26 +1,9 @@
-import type { ContextUsage, Goal, ItemDeltaUiEventPayload, SessionItem, SessionThread, SessionTurn, SessionTurnError, SubagentAgentStatus, SubagentDescriptor, SubagentSourceKind } from "@codex-web/shared-types";
+import type { AdapterEvent, Goal, SessionSettings, SubagentDescriptor, SubagentSourceKind, SubagentToolUpdate, TokenTotals } from "@codex-web/shared-types";
 import type { Thread } from "@codex-web/codex-schema/v2/Thread";
 import type { ThreadItem } from "@codex-web/codex-schema/v2/ThreadItem";
 import type { ThreadSettings } from "@codex-web/codex-schema/v2/ThreadSettings";
 import { projectFileChangePatch, projectItemDelta, projectThread, projectThreadItem, projectTurn, projectTurnError, projectTurnPlan } from "./ui-projection.js";
 import type { TurnError } from "@codex-web/codex-schema/v2/TurnError";
-import type { SessionSettings } from "./codex-adapter.js";
-
-export type AdapterEvent =
-  | { type: "threadStarted"; threadId: string; thread: SessionThread; threadSource?: string; parentThreadId?: string; subagent?: SubagentDescriptor }
-  | { type: "threadStatusChanged"; threadId: string; status: "active" | "idle" | "notLoaded" | "systemError"; activeFlags: string[] }
-  | { type: "turnStarted" | "turnCompleted"; threadId: string; turn: SessionTurn }
-  | { type: "turnError"; threadId: string; turnId: string; error: SessionTurnError }
-  | { type: "itemUpserted"; threadId: string; turnId: string; item: SessionItem; completed: boolean; startedAtMs?: number; completedAtMs?: number; subagentUpdate?: SubagentToolUpdate; subagentActivity?: Extract<ThreadItem, { type: "subAgentActivity" }> }
-  | { type: "itemDelta"; threadId: string; turnId?: string; delta: ItemDeltaUiEventPayload }
-  | { type: "goalUpdated"; threadId: string; goal: Goal }
-  | { type: "goalCleared"; threadId: string }
-  | { type: "tokenUsageUpdated"; threadId: string; contextUsage?: ContextUsage; totalUsage?: TokenTotals }
-  | { type: "settingsUpdated"; threadId: string; settings: SessionSettings }
-  | { type: "nameUpdated"; threadId: string; name?: string }
-  | { type: "serverRequestResolved"; requestId: string };
-
-export interface TokenTotals { inputTokens: number; cachedInputTokens: number; cacheWriteInputTokens: number; outputTokens: number }
 
 function tokenTotals(value: unknown): TokenTotals | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -32,16 +15,6 @@ function tokenTotals(value: unknown): TokenTotals | undefined {
 
 type Notification = { method: string; params?: unknown };
 type ThreadStatus = Extract<AdapterEvent, { type: "threadStatusChanged" }>["status"];
-type SubagentToolUpdate = {
-  parentThreadId: string;
-  receiverThreadIds: string[];
-  spawn: boolean;
-  prompt: string | null;
-  model: string | null;
-  reasoning: string | null;
-  agentsStates: Record<string, { status: SubagentAgentStatus; message: string | null }>;
-};
-
 function subagentSourceKind(source: unknown): SubagentSourceKind {
   if (source === "review") return "review";
   if (source === "compact") return "compact";

@@ -1,11 +1,5 @@
-import type { PendingRequestSummary } from "@codex-web/shared-types";
+import type { AdapterPendingRequest, PendingRequestSummary } from "@codex-web/shared-types";
 import type { RpcServerRequest } from "./json-rpc-transport.js";
-
-export interface AdapterPendingRequest {
-  id: string;
-  threadId?: string;
-  summary: PendingRequestSummary;
-}
 
 const supportedMethods = new Set([
   "item/commandExecution/requestApproval",

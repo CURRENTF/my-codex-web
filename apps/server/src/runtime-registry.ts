@@ -1,6 +1,8 @@
-import { sessionBackend, type BackendId } from "@codex-web/shared-types";
-import type { PendingRequestSummary, RuntimeState, SessionTurn, SideChatRuntime, SubagentDescriptor, SubagentRuntime, ThreadRuntime } from "@codex-web/shared-types";
-import type { AdapterEvent, AdapterPendingRequest, ListedSubagent } from "@codex-web/codex-adapter";
+import {
+  sessionBackend, type AdapterEvent, type AdapterPendingRequest, type BackendId, type ConnectionState, type ListedSubagent,
+  type PendingRequestSummary, type RuntimeState, type SessionSummaryUiEventPayload, type SessionTurn, type SideChatRuntime,
+  type SubagentDescriptor, type SubagentRuntime, type ThreadRuntime,
+} from "@codex-web/shared-types";
 import { EventGateway } from "./event-gateway.js";
 import { Repositories } from "./database.js";
 
@@ -149,7 +151,7 @@ export class ThreadRuntimeRegistry {
     });
   }
 
-  handleConnection(state: "connected" | "connecting" | "disconnected", backend?: BackendId, backendAvailable?: boolean): void {
+  handleConnection(state: ConnectionState, backend?: BackendId, backendAvailable?: boolean): void {
     const affected = (id: string) => !backend || sessionBackend(id) === backend;
     if (state === "disconnected") {
       for (const [key, id] of this.liveDeltaThreads) if (affected(id)) { this.liveDeltas.delete(key); this.liveDeltaThreads.delete(key); }
@@ -509,7 +511,9 @@ export class ThreadRuntimeRegistry {
     });
   }
 
-  notifySessionSummaryUpdated(threadId: string, reason: string, details: Record<string, unknown> = {}): void {
+  notifySessionSummaryUpdated(
+    threadId: string, reason: SessionSummaryUiEventPayload["reason"], details: Omit<SessionSummaryUiEventPayload, "reason"> = {},
+  ): void {
     this.events.publish("session.summary.updated", { reason, ...details }, { threadId });
   }
 

@@ -2,6 +2,7 @@ import type { Dirent } from "node:fs";
 import { readdir, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import { AppError } from "./app-error.js";
 
 export interface DirectoryEntry {
   name: string;
@@ -17,13 +18,12 @@ export interface DirectoryListing {
   entries: DirectoryEntry[];
 }
 
-export class DirectoryBrowserError extends Error {
-  constructor(
-    readonly code: "invalid_directory" | "directory_unreadable",
-    readonly statusCode: 400 | 403,
-    message: string,
-  ) {
-    super(message);
+export class DirectoryBrowserError extends AppError {
+  declare readonly code: "invalid_directory" | "directory_unreadable";
+  declare readonly statusCode: 400 | 403;
+
+  constructor(code: DirectoryBrowserError["code"], statusCode: DirectoryBrowserError["statusCode"], message: string) {
+    super(statusCode, code, message);
     this.name = "DirectoryBrowserError";
   }
 }

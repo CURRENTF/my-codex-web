@@ -1,5 +1,5 @@
-import { mergeStreamingText, type ItemDeltaUiEventPayload, type ItemUiEventPayload, type SessionTurnError, type TurnErrorUiEventPayload, type TurnUiEventPayload, type UiEvent } from "@codex-web/shared-types";
-import type { CodexItem, CodexTurn, Goal, SessionPayload } from "./api";
+import { mergeStreamingText, type SessionTurnError, type UiEvent } from "@codex-web/shared-types";
+import type { CodexItem, CodexTurn, SessionPayload } from "./api";
 
 function terminalizeItem(item: CodexItem, turnStatus: CodexTurn["status"]): CodexItem {
   if (turnStatus === "inProgress" || !("status" in item) || item.status !== "inProgress") return item;
@@ -151,25 +151,25 @@ export function applySessionEvent(
 ): SessionPayload | undefined {
   if (!current || !event.threadId || current.thread.id !== event.threadId) return current;
   if (event.type === "session.settings.updated") {
-    const settings = (event.payload as { settings?: SessionPayload["settings"] }).settings;
+    const settings = event.payload.settings;
     return settings ? { ...current, settings } : current;
   }
   if (event.type === "goal.cleared") return { ...current, goal: null };
   if (event.type === "goal.updated") {
-    const goal = (event.payload as { goal?: Goal }).goal;
+    const goal = event.payload.goal;
     return goal ? { ...current, goal } : current;
   }
   if (event.type === "turn.started" || event.type === "turn.completed") {
-    const turn = (event.payload as Partial<TurnUiEventPayload>).turn;
+    const turn = event.payload.turn;
     return turn ? { ...current, thread: { ...current.thread, turns: upsertTurn(current.thread.turns, turn) } } : current;
   }
   if (event.type === "turn.error") {
-    const { turnId, error } = event.payload as Partial<TurnErrorUiEventPayload>;
+    const { turnId, error } = event.payload;
     if (!turnId || !error) return current;
     return { ...current, thread: { ...current.thread, turns: appendTurnError(current.thread.turns, turnId, { ...error, occurredAt: error.occurredAt ?? event.emittedAt }) } };
   }
   if (event.type === "item.upserted") {
-    const { turnId, item, startedAtMs } = event.payload as Partial<ItemUiEventPayload>;
+    const { turnId, item, startedAtMs } = event.payload;
     if (!turnId || !item) return current;
     const liveDelta = liveDeltas[item.id];
     const hydratedItem = liveDelta && item.type === "agentMessage"
@@ -180,7 +180,7 @@ export function applySessionEvent(
     return { ...current, thread: { ...current.thread, turns: upsertItem(current.thread.turns, turnId, hydratedItem, startedAtMs) } };
   }
   if (event.type === "item.delta") {
-    const { itemId, delta, kind } = event.payload as Partial<ItemDeltaUiEventPayload>;
+    const { itemId, delta, kind } = event.payload;
     if (kind !== "commandOutput" || !itemId || !delta) return current;
     return { ...current, thread: { ...current.thread, turns: appendCommandDelta(current.thread.turns, itemId, delta) } };
   }

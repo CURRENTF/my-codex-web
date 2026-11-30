@@ -1,8 +1,13 @@
 import { chooseSessionCost, recordTokenUsage } from "./token-cost.js";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
-import { mergeStreamingText, reconcileAgentMessageHistory, type AccessMode, type SessionSummary, type SideChatRuntime } from "@codex-web/shared-types";
-import { CodexAdapter, isThreadMaterializationRace, JsonRpcError, OperationUncertainError, type AdapterEvent, type AdapterPendingRequest, type AttachmentReference, type ReviewTarget, type SessionSettings, type SkillReference } from "@codex-web/codex-adapter";
+import {
+  mergeStreamingText, reconcileAgentMessageHistory, sessionBackend, type AccessMode, type AdapterEvent, type AdapterPendingRequest,
+  type AttachmentReference, type BackendId, type GoalUpdate, type ReviewTarget, type SessionSettings, type SessionSummary,
+  type SessionThread, type SideChatRuntime, type SkillReference,
+} from "@codex-web/shared-types";
+import { isThreadMaterializationRace, JsonRpcError, OperationUncertainError } from "@codex-web/codex-adapter";
+import { AppError } from "./app-error.js";
 import { Repositories, type ProjectSessionRow } from "./database.js";
 import { ProjectIndexer } from "./project-indexer.js";
 import { ThreadRuntimeRegistry } from "./runtime-registry.js";
@@ -10,47 +15,46 @@ import { KeyedOperationLock } from "./keyed-operation-lock.js";
 import type { AttachmentStore } from "./attachment-store.js";
 
 import type { AgentBackend } from "./agent-backend.js";
-import { sessionBackend, type BackendId } from "@codex-web/shared-types";
 
-export class SteerConflictError extends Error {
-  constructor() { super("The active turn finished before the steer message could be sent"); }
+export class SteerConflictError extends AppError {
+  constructor() { super(409, "turn_finished", "The active turn finished before the steer message could be sent"); }
 }
 
-export class ForkBoundaryError extends Error {
-  constructor(message: string) { super(message); }
+export class ForkBoundaryError extends AppError {
+  constructor(message: string) { super(409, "invalid_fork_boundary", message); }
 }
 
-export class ActiveTurnConflictError extends Error {
-  constructor(operation: string) { super(`${operation} is unavailable while a Turn is active`); }
+export class ActiveTurnConflictError extends AppError {
+  constructor(operation: string) { super(409, "active_turn", `${operation} is unavailable while a Turn is active`); }
 }
 
-export class ActiveTurnIdentityError extends Error {
-  constructor() { super("The active Turn could not be identified; refresh the Session and retry Interrupt"); }
+export class ActiveTurnIdentityError extends AppError {
+  constructor() { super(409, "active_turn_unknown", "The active Turn could not be identified; refresh the Session and retry Interrupt"); }
 }
 
-export class ProjectUnavailableError extends Error {
-  constructor() { super("Project directory is unavailable"); }
+export class ProjectUnavailableError extends AppError {
+  constructor() { super(409, "project_unavailable", "Project directory is unavailable"); }
 }
 
-export class SessionDisconnectedError extends Error {
-  constructor(operation: string) { super(`${operation} is unavailable until the Session has been reconciled after reconnecting`); }
+export class SessionDisconnectedError extends AppError {
+  constructor(operation: string) { super(409, "session_disconnected", `${operation} is unavailable until the Session has been reconciled after reconnecting`); }
 }
 
-export class UncertainTurnAppliedError extends Error {
-  constructor() { super("The previously unconfirmed Turn appeared in the Session; duplicate sending was cancelled"); }
+export class UncertainTurnAppliedError extends AppError {
+  constructor() { super(409, "uncertain_turn_applied", "The previously unconfirmed Turn appeared in the Session; duplicate sending was cancelled"); }
 }
 
-export class SideChatCloseTimeoutError extends Error {
-  constructor() { super("Side Chat is still running and could not be closed safely; retry after the current Turn finishes"); }
+export class SideChatCloseTimeoutError extends AppError {
+  constructor() { super(409, "side_chat_still_running", "Side Chat is still running and could not be closed safely; retry after the current Turn finishes"); }
 }
 
-export class ReconciliationPendingError extends Error {
-  constructor() { super("Observed Codex children are still materializing; reconnect reconciliation will retry"); }
+export class ReconciliationPendingError extends AppError {
+  constructor() { super(500, null, "Observed Codex children are still materializing; reconnect reconciliation will retry"); }
 }
 
-export class UnknownSkillError extends Error {
+export class UnknownSkillError extends AppError {
   constructor(readonly skillNames: string[]) {
-    super(`Unknown or disabled Skill: ${skillNames.join(", ")}`);
+    super(400, "unknown_skill", `Unknown or disabled Skill: ${skillNames.join(", ")}`, { skillNames });
   }
 }
 
@@ -78,7 +82,7 @@ function sessionSummaryMatchesSearch(summary: Pick<SessionSummary, "title" | "pr
 
 interface TurnSettings { backend?: BackendId; model?: string | null; reasoning?: string | null; serviceTier?: string | null; accessMode?: AccessMode }
 interface ProjectSettings { defaultModel: string | null; defaultReasoning: string | null; defaultAccessMode: AccessMode }
-type SessionSnapshot = Awaited<ReturnType<CodexAdapter["readSession"]>>;
+type SessionSnapshot = SessionThread;
 type SnapshotTurn = SessionSnapshot["turns"][number];
 type SnapshotItem = SnapshotTurn["items"][number];
 const AUTO_TITLE_CONTEXT_MAX_LENGTH = 4_000;
@@ -356,7 +360,7 @@ const UNCERTAIN_TURN_RECONCILIATION_ATTEMPTS = 3;
 const UNCERTAIN_TURN_RECONCILIATION_DELAY_MS = 100;
 
 export class SessionService extends EventEmitter {
-  private readonly locks = new Map<string, Promise<unknown>>();
+  private readonly sessionLocks = new KeyedOperationLock();
   private readonly idempotentResults = new Map<string, Promise<unknown>>();
   private readonly userMessageResults = new Map<string, Promise<unknown>>();
   private readonly settings = new Map<string, SessionSettings>();
@@ -483,7 +487,7 @@ export class SessionService extends EventEmitter {
   }
 
   readSession(threadId: string) {
-    return this.withLock(threadId, () => this.readSessionUnlocked(threadId));
+    return this.sessionLocks.withKey(threadId, () => this.readSessionUnlocked(threadId));
   }
 
   async readSessionCost(threadId: string) {
@@ -523,7 +527,7 @@ export class SessionService extends EventEmitter {
   }
 
   async markViewed(threadId: string): Promise<void> {
-    return this.withLock(threadId, async () => {
+    return this.sessionLocks.withKey(threadId, async () => {
       this.requireMapping(threadId);
       this.runtimes.markViewed(threadId);
     });
@@ -531,7 +535,7 @@ export class SessionService extends EventEmitter {
 
   async setAccessModeOverride(threadId: string, accessMode: AccessMode): Promise<SessionSettings> {
     if (sessionBackend(threadId) !== "codex" && accessMode !== "fullAccess") throw Object.assign(new Error(`${sessionBackend(threadId)} 使用原生权限，不支持 Codex 沙箱模式`), { statusCode: 400 });
-    return this.withLock(threadId, async () => {
+    return this.sessionLocks.withKey(threadId, async () => {
       const sideChat = this.runtimes.getSideChat(threadId);
       if (sideChat) {
         const current = this.settings.get(threadId) ?? this.getSettings(sideChat.parentThreadId);
@@ -550,7 +554,7 @@ export class SessionService extends EventEmitter {
 
   async rename(threadId: string, name: string): Promise<void> {
     this.assertPersistentSession(threadId, "rename");
-    return this.withLock(threadId, async () => {
+    return this.sessionLocks.withKey(threadId, async () => {
       this.requireMapping(threadId);
       await this.adapter.renameSession(threadId, name);
       this.setSnapshotName(threadId, name);
@@ -559,7 +563,7 @@ export class SessionService extends EventEmitter {
 
   async archive(threadId: string): Promise<void> {
     this.assertPersistentSession(threadId, "archive");
-    return this.withLock(threadId, () => this.archiveUnlocked(threadId));
+    return this.sessionLocks.withKey(threadId, () => this.archiveUnlocked(threadId));
   }
 
   private async archiveUnlocked(threadId: string): Promise<void> {
@@ -567,12 +571,12 @@ export class SessionService extends EventEmitter {
     this.assertNoActiveTurn(threadId, "Archive");
     const sideChat = this.runtimes.listSideChats().find((candidate) => candidate.parentThreadId === threadId);
     if (sideChat) {
-      await this.withLock(sideChat.threadId, async () => {
+      await this.sessionLocks.withKey(sideChat.threadId, async () => {
         this.assertNoActiveTurn(sideChat.threadId, "Archive");
         await this.closeSideChatUnlocked(sideChat.threadId);
       });
     }
-    let reason = "archived";
+    let reason: "archived" | "archived-unmaterialized" = "archived";
     this.indexer.markSessionArchived?.(threadId);
     try {
       await this.adapter.archiveSession(threadId);
@@ -604,7 +608,7 @@ export class SessionService extends EventEmitter {
   async moveToProject(threadId: string, projectId: string): Promise<ProjectSessionRow> {
     this.assertPersistentSession(threadId, "move between Projects");
     const sourceProjectId = this.requireMapping(threadId).project_id;
-    return this.projectLocks.withKeys([sourceProjectId, projectId], () => this.withLock(threadId, async () => {
+    return this.projectLocks.withKeys([sourceProjectId, projectId], () => this.sessionLocks.withKey(threadId, async () => {
       this.assertNoActiveTurn(threadId, "Move to Project");
       const current = this.requireMapping(threadId);
       if (current.project_id !== sourceProjectId) throw new Error("Session Project changed while moving; retry the operation");
@@ -617,9 +621,9 @@ export class SessionService extends EventEmitter {
     return this.projectLocks.withKey(projectId, async () => {
       const mappings = this.repositories.listProjectSessions(projectId);
       const mappedThreadIds = new Set(mappings.map((mapping) => mapping.thread_id));
-      return this.withLocks([...mappedThreadIds].sort(), async () => {
+      return this.sessionLocks.withKeys([...mappedThreadIds], async () => {
         const relatedSideChats = this.runtimes.listSideChats().filter((sideChat) => mappedThreadIds.has(sideChat.parentThreadId));
-        return this.withLocks(relatedSideChats.map((sideChat) => sideChat.threadId).sort(), async () => {
+        return this.sessionLocks.withKeys(relatedSideChats.map((sideChat) => sideChat.threadId), async () => {
           for (const mapping of mappings) this.assertNoActiveTurn(mapping.thread_id, "Remove Project");
           for (const sideChat of relatedSideChats) this.assertNoActiveTurn(sideChat.threadId, "Remove Project");
           for (const sideChat of relatedSideChats) await this.closeSideChatUnlocked(sideChat.threadId);
@@ -649,7 +653,7 @@ export class SessionService extends EventEmitter {
   async switchBackend(threadId: string, input: TurnSettings, clientRequestId: string) {
     this.assertPersistentSession(threadId, "Switch backend");
     const projectId = this.requireMapping(threadId).project_id;
-    return this.idempotent(`thread:${threadId}:backend`, clientRequestId, () => this.projectLocks.withKey(projectId, () => this.withLock(threadId, () => this.withRecoveryCriticalOperation(async () => {
+    return this.idempotent(`thread:${threadId}:backend`, clientRequestId, () => this.projectLocks.withKey(projectId, () => this.sessionLocks.withKey(threadId, () => this.withRecoveryCriticalOperation(async () => {
       const mapping = this.requireMapping(threadId);
       this.assertNoActiveTurn(threadId, "Switch backend");
       const current = await this.readSessionUnlocked(threadId);
@@ -766,7 +770,7 @@ export class SessionService extends EventEmitter {
   }
 
   async startTurn(threadId: string, text: string, input: TurnSettings & { clientUserMessageId: string; skillNames?: string[]; attachmentIds?: string[] }, clientRequestId: string, scheduled = false) {
-    return this.idempotentUserMessage(threadId, "turn", input.clientUserMessageId, clientRequestId, () => this.withLock(threadId, async () => {
+    return this.idempotentUserMessage(threadId, "turn", input.clientUserMessageId, clientRequestId, () => this.sessionLocks.withKey(threadId, async () => {
       if (scheduled) {
         this.assertPersistentSession(threadId, "Scheduled prompts");
         if (this.requireMapping(threadId).hidden) throw new Error("Session is archived");
@@ -825,7 +829,7 @@ export class SessionService extends EventEmitter {
   }
 
   async steer(threadId: string, text: string, expectedTurnId: string, clientUserMessageId: string, clientRequestId: string, skillNames: string[] = [], attachmentIds: string[] = []) {
-    return this.idempotentUserMessage(threadId, "steer", clientUserMessageId, clientRequestId, () => this.withLock(threadId, async () => {
+    return this.idempotentUserMessage(threadId, "steer", clientUserMessageId, clientRequestId, () => this.sessionLocks.withKey(threadId, async () => {
       if (this.uncertainSteers.has(threadId)) throw new SessionDisconnectedError("Steer");
       const runtime = this.runtimes.get(threadId);
       if (!runtime.activeTurnId || runtime.activeTurnId !== expectedTurnId) throw new SteerConflictError();
@@ -860,7 +864,7 @@ export class SessionService extends EventEmitter {
   }
 
   async interrupt(threadId: string): Promise<void> {
-    return this.withLock(threadId, async () => {
+    return this.sessionLocks.withKey(threadId, async () => {
       let activeTurnId: string | undefined;
       try {
         activeTurnId = await this.activeTurnIdForInterrupt(threadId);
@@ -879,7 +883,7 @@ export class SessionService extends EventEmitter {
 
   async compact(threadId: string): Promise<void> {
     this.assertPersistentSession(threadId, "Context compaction");
-    return this.withLock(threadId, async () => {
+    return this.sessionLocks.withKey(threadId, async () => {
       this.assertSessionReconciled(threadId, "Context compaction");
       this.assertNoActiveTurn(threadId, "Context compaction");
       await this.adapter.compactThread(threadId);
@@ -888,7 +892,7 @@ export class SessionService extends EventEmitter {
 
   async startReview(threadId: string, target: ReviewTarget) {
     this.assertPersistentSession(threadId, "Review");
-    return this.withLock(threadId, async () => {
+    return this.sessionLocks.withKey(threadId, async () => {
       this.assertSessionReconciled(threadId, "Review");
       this.assertNoActiveTurn(threadId, "Review");
       const response = await this.adapter.startReview(threadId, target);
@@ -903,7 +907,7 @@ export class SessionService extends EventEmitter {
     if (sessionBackend(threadId) !== "codex") throw Object.assign(new Error(`${sessionBackend(threadId)} 暂不支持 Fork`), { statusCode: 400 });
     this.assertPersistentSession(threadId, "Fork");
     const sourceProjectId = this.requireMapping(threadId).project_id;
-    return this.idempotent(`thread:${threadId}:fork`, clientRequestId, () => this.projectLocks.withKey(sourceProjectId, () => this.withLock(threadId, () => this.withRecoveryCriticalOperation(async () => {
+    return this.idempotent(`thread:${threadId}:fork`, clientRequestId, () => this.projectLocks.withKey(sourceProjectId, () => this.sessionLocks.withKey(threadId, () => this.withRecoveryCriticalOperation(async () => {
       this.assertSessionReconciled(threadId, "Fork");
       const mapping = this.requireMapping(threadId);
       if (mapping.project_id !== sourceProjectId) throw new Error("Session Project changed while forking; retry the operation");
@@ -1070,7 +1074,7 @@ export class SessionService extends EventEmitter {
   }
 
   private tryRecoverObservedFork(recovery: PendingForkRecovery, observed: SessionSnapshot): Promise<ForkRecoveryOutcome> {
-    return this.projectLocks.withKey(recovery.projectId, () => this.withLock(recovery.parentThreadId, async () => {
+    return this.projectLocks.withKey(recovery.projectId, () => this.sessionLocks.withKey(recovery.parentThreadId, async () => {
       const project = this.repositories.getProject(recovery.projectId);
       const parentMapping = this.repositories.getProjectSession(recovery.parentThreadId);
       if (!project || parentMapping?.project_id !== recovery.projectId) return "discard";
@@ -1237,14 +1241,14 @@ export class SessionService extends EventEmitter {
     const { sessionRecoveryPending, forkRecoveryPending } = await this.recoverChildren();
     const sideChats = this.runtimes.listSideChats();
     const sideChatIds = new Set(sideChats.map((sideChat) => sideChat.threadId));
-    await Promise.all(sideChats.map((sideChat) => this.withLock(sideChat.threadId, async () => {
+    await Promise.all(sideChats.map((sideChat) => this.sessionLocks.withKey(sideChat.threadId, async () => {
       this.settings.delete(sideChat.threadId);
       this.sessionSnapshots.delete(sideChat.threadId);
       this.markSessionRemoved(sideChat.threadId);
       this.runtimes.removeSideChat(sideChat.threadId);
     })));
     const disconnected = this.runtimes.list().filter((runtime) => runtime.state === "disconnected" && !sideChatIds.has(runtime.threadId));
-    await Promise.all(disconnected.map((runtime) => this.withLock(runtime.threadId, async () => {
+    await Promise.all(disconnected.map((runtime) => this.sessionLocks.withKey(runtime.threadId, async () => {
       try {
         await this.resumeWithPreferredSettings(runtime.threadId);
         const snapshot = await this.adapter.readSession(runtime.threadId);
@@ -1304,7 +1308,7 @@ export class SessionService extends EventEmitter {
 
   async resolveUncertainTurn(threadId: string): Promise<{ status: "notApplied" | "alreadyResolved"; clientUserMessageId?: string; draft?: string }> {
     this.assertPersistentSession(threadId, "uncertain Turn resolution");
-    return this.withLock(threadId, async () => {
+    return this.sessionLocks.withKey(threadId, async () => {
       this.requireMapping(threadId);
       const uncertainSteer = this.uncertainSteers.get(threadId);
       if (!uncertainSteer && !this.uncertainTurnBaselines.has(threadId)) return { status: "alreadyResolved" };
@@ -1407,7 +1411,7 @@ export class SessionService extends EventEmitter {
   async createSideChat(parentThreadId: string, anchorTurnId: string | null) {
     if (sessionBackend(parentThreadId) !== "codex") throw Object.assign(new Error(`${sessionBackend(parentThreadId)} 暂不支持 Side Chat`), { statusCode: 400 });
     this.assertPersistentSession(parentThreadId, "nested Side Chat");
-    return this.withLocks([parentThreadId, `side-chat:${parentThreadId}`], () => this.withRecoveryCriticalOperation(async () => {
+    return this.sessionLocks.withKeys([parentThreadId, `side-chat:${parentThreadId}`], () => this.withRecoveryCriticalOperation(async () => {
       this.assertSessionReconciled(parentThreadId, "Side Chat");
       const existing = this.runtimes.listSideChats().find((sideChat) => sideChat.parentThreadId === parentThreadId);
       if (existing) return existing;
@@ -1443,7 +1447,7 @@ export class SessionService extends EventEmitter {
   }
 
   async closeSideChat(threadId: string): Promise<void> {
-    return this.withLock(threadId, () => this.closeSideChatUnlocked(threadId));
+    return this.sessionLocks.withKey(threadId, () => this.closeSideChatUnlocked(threadId));
   }
 
   private async closeSideChatUnlocked(threadId: string): Promise<void> {
@@ -1527,15 +1531,15 @@ export class SessionService extends EventEmitter {
 
   getGoal(threadId: string) {
     this.assertPersistentSession(threadId, "Goal");
-    return this.withLock(threadId, async () => {
+    return this.sessionLocks.withKey(threadId, async () => {
       this.requireMapping(threadId);
       return this.adapter.getGoal(threadId);
     });
   }
 
-  async setGoal(params: Parameters<CodexAdapter["setGoal"]>[0]) {
+  async setGoal(params: GoalUpdate) {
     this.assertPersistentSession(params.threadId, "Goal");
-    return this.withLock(params.threadId, async () => {
+    return this.sessionLocks.withKey(params.threadId, async () => {
       this.requireMapping(params.threadId);
       this.assertSessionReconciled(params.threadId, "Goal update");
       return this.adapter.setGoal(params);
@@ -1544,7 +1548,7 @@ export class SessionService extends EventEmitter {
 
   async clearGoal(threadId: string): Promise<void> {
     this.assertPersistentSession(threadId, "Goal");
-    return this.withLock(threadId, async () => {
+    return this.sessionLocks.withKey(threadId, async () => {
       this.requireMapping(threadId);
       this.assertSessionReconciled(threadId, "Goal clear");
       await this.adapter.clearGoal(threadId);
@@ -1787,21 +1791,6 @@ export class SessionService extends EventEmitter {
     this.sessionGenerations.set(threadId, (this.sessionGenerations.get(threadId) ?? 0) + 1);
   }
 
-  private withLock<T>(threadId: string, action: () => Promise<T>): Promise<T> {
-    const previous = this.locks.get(threadId) ?? Promise.resolve();
-    const next = previous.catch(() => undefined).then(action);
-    const tracked = next.then(() => undefined, () => undefined).finally(() => {
-      if (this.locks.get(threadId) === tracked) this.locks.delete(threadId);
-    });
-    this.locks.set(threadId, tracked);
-    return next;
-  }
-
-  private withLocks<T>(threadIds: string[], action: () => Promise<T>): Promise<T> {
-    const [threadId, ...rest] = [...new Set(threadIds)];
-    return threadId ? this.withLock(threadId, () => this.withLocks(rest, action)) : action();
-  }
-
   private idempotent<T>(scope: string, clientRequestId: string, action: () => Promise<T>): Promise<T> {
     const key = `${scope}\u0000${clientRequestId}`;
     const existing = this.idempotentResults.get(key);
@@ -1901,7 +1890,7 @@ export class SessionService extends EventEmitter {
   ): Promise<void> {
     const title = await this.adapter.generateSessionTitle(cwd, context.userRequest, context.assistantOutcome, threadId);
     if (!title) return;
-    await this.withLock(threadId, async () => {
+    await this.sessionLocks.withKey(threadId, async () => {
       if (!this.repositories.getProjectSession(threadId)) return;
       const snapshot = this.sessionSnapshots.get(threadId);
       if (!snapshot || snapshot.ephemeral || snapshot.name !== null) return;

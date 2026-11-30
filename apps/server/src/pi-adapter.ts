@@ -3,8 +3,11 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { AdapterEvent, AdapterPendingRequest, AttachmentReference, ListSessionsInput, SessionSettings } from "@codex-web/codex-adapter";
-import type { BackendOption, ModelOption, SessionItem, SessionThread, SessionTurn } from "@codex-web/shared-types";
+import type {
+  AdapterEvent, AdapterPendingRequest, AttachmentReference, BackendOption, ListSessionsInput, ModelOption,
+  SessionItem, SessionSettings, SessionThread, SessionTurn,
+} from "@codex-web/shared-types";
+import { AppError } from "./app-error.js";
 import { PiRpc } from "./pi-rpc.js";
 
 interface SavedSession {
@@ -22,7 +25,7 @@ interface LiveSession {
   stopping?: boolean;
   closed?: boolean;
 }
-const unsupported = (feature: string): never => { throw Object.assign(new Error(`pi 暂不支持 ${feature}`), { statusCode: 400 }); };
+const unsupported = (feature: string): never => { throw new AppError(400, null, `pi 暂不支持 ${feature}`); };
 const textContent = (content: any): string => Array.isArray(content) ? content.filter((part) => part.type === "text").map((part) => part.text ?? "").join("\n") : "";
 
 export class PiAdapter extends EventEmitter {

@@ -12,21 +12,14 @@ export class PromptScheduler {
   private pending = new Set<Promise<void>>();
   private running = new Set<string>();
 
-  constructor(private repositories: Repositories, private sessions: Pick<SessionService, "startTurn" | "readSession">, private connected: (threadId?: string) => boolean, private onEnabledChange?: (threadId: string, enabled: boolean) => void) {
-    repositories.db.exec(`CREATE TABLE IF NOT EXISTS prompt_schedules (
-      thread_id TEXT PRIMARY KEY REFERENCES project_sessions(thread_id) ON DELETE CASCADE,
-      value TEXT NOT NULL
-    )`);
-  }
+  constructor(private repositories: Repositories, private sessions: Pick<SessionService, "startTurn" | "readSession">, private connected: (threadId?: string) => boolean, private onEnabledChange?: (threadId: string, enabled: boolean) => void) {}
 
   get(threadId: string): PromptSchedule | null {
-    const row = this.repositories.db.prepare("SELECT value FROM prompt_schedules WHERE thread_id = ?").get(threadId) as { value: string } | undefined;
-    return row ? JSON.parse(row.value) as PromptSchedule : null;
+    return this.repositories.getPromptSchedule(threadId);
   }
 
   enabledThreadIds(): Set<string> {
-    const rows = this.repositories.db.prepare("SELECT thread_id FROM prompt_schedules WHERE json_extract(value, '$.enabled') = 1").all() as { thread_id: string }[];
-    return new Set(rows.map((row) => row.thread_id));
+    return new Set(this.repositories.listEnabledPromptScheduleThreadIds());
   }
 
   set(threadId: string, input: Pick<PromptSchedule, "intervalMinutes" | "prompt" | "enabled"> & { autoStop?: boolean }): PromptSchedule {
@@ -34,20 +27,16 @@ export class PromptScheduler {
     if (!mapping || mapping.hidden) throw new Error("任务不存在或已归档");
     const previous = this.get(threadId);
     const value: PromptSchedule = { threadId, ...input, autoStop: input.autoStop ?? false, scheduleId: randomUUID(), pendingAutoStopTurnId: null, nextRunAt: input.enabled ? Date.now() + input.intervalMinutes * 60_000 : null, lastRunAt: previous?.lastRunAt ?? null, lastResult: previous?.lastResult ?? null };
-    this.write(value);
+    this.repositories.setPromptSchedule(value);
     this.onEnabledChange?.(threadId, value.enabled);
     return value;
-  }
-
-  private write(value: PromptSchedule): void {
-    this.repositories.db.prepare("INSERT INTO prompt_schedules VALUES (?, ?) ON CONFLICT(thread_id) DO UPDATE SET value = excluded.value").run(value.threadId, JSON.stringify(value));
   }
 
   handleTurnCompleted(threadId: string, turn: SessionTurn): void {
     const schedule = this.get(threadId);
     if (schedule?.enabled && schedule.autoStop && schedule.pendingAutoStopTurnId === turn.id
       && turn.status === "completed" && this.containsCompletionMarker(turn)) {
-      this.write({ ...schedule, enabled: false, nextRunAt: null, pendingAutoStopTurnId: null, lastResult: "模型已确认任务完成，轮询已自动暂停" });
+      this.repositories.setPromptSchedule({ ...schedule, enabled: false, nextRunAt: null, pendingAutoStopTurnId: null, lastResult: "模型已确认任务完成，轮询已自动暂停" });
       this.onEnabledChange?.(threadId, false);
     }
   }
@@ -63,13 +52,11 @@ export class PromptScheduler {
   }
 
   tick(now = Date.now()): void {
-    const rows = this.repositories.db.prepare("SELECT value FROM prompt_schedules").all() as { value: string }[];
-    for (const row of rows) {
-      const schedule = JSON.parse(row.value) as PromptSchedule;
+    for (const schedule of this.repositories.listPromptSchedules()) {
       if (!schedule.enabled || !this.connected(schedule.threadId)) continue;
       const mapping = this.repositories.getProjectSession(schedule.threadId);
       if (!mapping || mapping.hidden) {
-        this.write({ ...schedule, enabled: false, nextRunAt: null, lastResult: "任务已归档，轮询已暂停" });
+        this.repositories.setPromptSchedule({ ...schedule, enabled: false, nextRunAt: null, lastResult: "任务已归档，轮询已暂停" });
         this.onEnabledChange?.(schedule.threadId, false);
         continue;
       }
@@ -77,7 +64,7 @@ export class PromptScheduler {
       schedule.nextRunAt = now + schedule.intervalMinutes * 60_000;
       schedule.lastRunAt = now;
       schedule.lastResult = "正在发送";
-      this.write(schedule);
+      this.repositories.setPromptSchedule(schedule);
       this.running.add(schedule.threadId);
       const job = this.send(schedule).finally(() => { this.running.delete(schedule.threadId); this.pending.delete(job); });
       this.pending.add(job);
@@ -93,13 +80,13 @@ export class PromptScheduler {
         if (!previous || previous.status === "inProgress") {
           result = "上次轮询仍在运行，本次已跳过";
           const current = this.get(schedule.threadId);
-          if (current && current.scheduleId === schedule.scheduleId && current.lastRunAt === schedule.lastRunAt) this.write({ ...current, lastResult: result });
+          if (current && current.scheduleId === schedule.scheduleId && current.lastRunAt === schedule.lastRunAt) this.repositories.setPromptSchedule({ ...current, lastResult: result });
           return;
         }
         if (previous.status === "completed" && this.containsCompletionMarker(previous)) {
           const current = this.get(schedule.threadId);
           if (current?.enabled && current.scheduleId === schedule.scheduleId && current.pendingAutoStopTurnId === previous.id) {
-            this.write({ ...current, enabled: false, nextRunAt: null, pendingAutoStopTurnId: null, lastResult: "模型已确认任务完成，轮询已自动暂停" });
+            this.repositories.setPromptSchedule({ ...current, enabled: false, nextRunAt: null, pendingAutoStopTurnId: null, lastResult: "模型已确认任务完成，轮询已自动暂停" });
             this.onEnabledChange?.(schedule.threadId, false);
           }
           return;
@@ -110,7 +97,7 @@ export class PromptScheduler {
       const response = await this.sessions.startTurn(schedule.threadId, prompt, { clientUserMessageId: randomUUID() }, randomUUID(), true);
       const current = this.get(schedule.threadId);
       if (current?.enabled && current.scheduleId === schedule.scheduleId && current.lastRunAt === schedule.lastRunAt) {
-        this.write({ ...current, pendingAutoStopTurnId: schedule.autoStop ? response.turn.id : null, lastResult: result });
+        this.repositories.setPromptSchedule({ ...current, pendingAutoStopTurnId: schedule.autoStop ? response.turn.id : null, lastResult: result });
       }
     } catch (error) {
       result = error instanceof ActiveTurnConflictError ? "任务仍在运行，本次已跳过"
@@ -118,7 +105,7 @@ export class PromptScheduler {
           ? "发送失败：此对话正被另一个 Codex App Server 占用；请使用共享连接或在另一端关闭该对话"
           : "发送失败，下个周期重试；请检查任务状态";
       const current = this.get(schedule.threadId);
-      if (current && current.scheduleId === schedule.scheduleId && current.lastRunAt === schedule.lastRunAt) this.write({ ...current, lastResult: result });
+      if (current && current.scheduleId === schedule.scheduleId && current.lastRunAt === schedule.lastRunAt) this.repositories.setPromptSchedule({ ...current, lastResult: result });
     }
   }
 

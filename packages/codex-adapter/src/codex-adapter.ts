@@ -1,10 +1,13 @@
 import { EventEmitter } from "node:events";
 import type { InitializeResponse } from "@codex-web/codex-schema";
-import type { AccessMode, Goal, ModelOption, RuntimeState, SessionThread, SessionTurn, SkillOption, SubagentAgentStatus, SubagentDescriptor } from "@codex-web/shared-types";
+import type {
+  AccessMode, AccountRateLimits, AttachmentReference, Goal, GoalUpdate, ListedSession, ListedSubagent, ListSessionsInput,
+  ModelOption, ResumedSession, RuntimeState, SessionSettings, SessionThread, SessionTurn, SkillOption, SkillReference,
+  SubagentAgentStatus,
+} from "@codex-web/shared-types";
 import type { Account } from "@codex-web/codex-schema/v2/Account";
 import type { GetAccountResponse } from "@codex-web/codex-schema/v2/GetAccountResponse";
 import type { GetAccountRateLimitsResponse } from "@codex-web/codex-schema/v2/GetAccountRateLimitsResponse";
-import type { AccountRateLimits } from "@codex-web/shared-types";
 import type { ModelListResponse } from "@codex-web/codex-schema/v2/ModelListResponse";
 import type { ReviewStartResponse } from "@codex-web/codex-schema/v2/ReviewStartResponse";
 import type { ReviewTarget } from "@codex-web/codex-schema/v2/ReviewTarget";
@@ -38,54 +41,6 @@ export interface AdapterOptions {
   codexCommand?: string;
   socketPath?: string;
   version: string;
-}
-
-export interface ListSessionsInput {
-  cursor?: string | null;
-  limit?: number;
-  sortDirection?: "asc" | "desc";
-  cwd?: string | string[];
-  searchTerm?: string;
-  archived?: boolean;
-}
-
-export interface SessionSettings {
-  backend?: "codex" | "pi" | "agy";
-  model: string | null;
-  reasoning: string | null;
-  serviceTier?: string | null;
-  accessMode: AccessMode;
-}
-
-export interface ResumedSession {
-  thread: SessionThread;
-  settings: SessionSettings;
-}
-
-export interface ListedSession {
-  id: string; preview: string; name: string | null; cwd: string; sourceKind: string;
-  createdAt: number; updatedAt: number; forkedFromId: string | null; threadSource?: string | null;
-}
-
-export interface ListedSubagent extends SubagentDescriptor {
-  state: RuntimeState;
-  activeFlags: string[];
-  agentStatus: SubagentAgentStatus;
-}
-
-export interface GoalUpdate {
-  threadId: string; objective?: string; status?: "active" | "paused" | "blocked" | "usageLimited" | "budgetLimited" | "complete"; tokenBudget?: number | null;
-}
-
-export interface SkillReference {
-  name: string;
-  path: string;
-}
-
-export interface AttachmentReference {
-  kind: "image" | "file";
-  name: string;
-  path: string;
 }
 
 export class OperationUncertainError extends Error {

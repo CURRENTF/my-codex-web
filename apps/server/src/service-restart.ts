@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { ServiceRestartStatus } from "@codex-web/shared-types";
 import { launchRestartProcess, type RestartLauncher } from "./self-update.js";
+import { AppError } from "./app-error.js";
 
-export class ServiceRestartConflictError extends Error {}
+export class ServiceRestartConflictError extends AppError {
+  constructor(message?: string, options?: ErrorOptions) { super(409, "restart_unavailable", message, undefined, options); }
+}
 
 export class ServiceRestartManager {
   private readonly instanceId = randomUUID();

@@ -1,4 +1,4 @@
-import type { ListedSubagent } from "@codex-web/codex-adapter";
+import type { ListedSubagent } from "@codex-web/shared-types";
 
 export interface SubagentSnapshotSource {
   listSubagents(cursor?: string | null, limit?: number): Promise<{ data: ListedSubagent[]; nextCursor: string | null }>;

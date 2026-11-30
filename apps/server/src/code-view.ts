@@ -2,11 +2,18 @@ import { constants } from "node:fs";
 import { open, readdir, realpath, rename, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
+import { AppError } from "./app-error.js";
 import { KeyedOperationLock } from "./keyed-operation-lock.js";
 
 export const MAX_CODE_BYTES = 1024 * 1024;
-export class CodeViewError extends Error {
-  constructor(readonly statusCode: number, message: string, readonly file?: { path: string; size: number }) { super(message); }
+export class CodeViewError extends AppError {
+  constructor(statusCode: number, message: string, readonly file?: { path: string; size: number }) {
+    super(statusCode, null, message);
+  }
+
+  override toResponse() {
+    return { message: this.message, ...(this.file ? { file: this.file } : {}) };
+  }
 }
 const version = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 

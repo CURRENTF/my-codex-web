@@ -1,4 +1,6 @@
-export type AppServerConnectionState = "connected" | "connecting" | "disconnected";
+import type { ConnectionState } from "@codex-web/shared-types";
+
+export type AppServerConnectionState = ConnectionState;
 
 interface ConnectionRecoveryOptions {
   reconcile(): Promise<void>;

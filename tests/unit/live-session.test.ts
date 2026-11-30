@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { UiEvent } from "@codex-web/shared-types";
+import type { UiEvent, UiEventPayloads } from "@codex-web/shared-types";
 import type { SessionPayload } from "../../apps/web/src/api";
 import { applySessionEvent, mergeSessionSnapshot } from "../../apps/web/src/live-session";
 
-function event(type: string, payload: unknown): UiEvent {
-  return { seq: 1, type, threadId: "thread-1", emittedAt: Date.now(), payload };
+function event<Type extends keyof UiEventPayloads>(type: Type, payload: UiEventPayloads[NoInfer<Type>]): UiEvent {
+  return { seq: 1, type, threadId: "thread-1", emittedAt: Date.now(), payload } as UiEvent;
 }
 
 const session: SessionPayload = {
@@ -28,7 +28,7 @@ describe("applySessionEvent", () => {
       },
     }))!;
 
-    expect((failed.thread.turns[0] as unknown as { errors: unknown[] }).errors).toEqual([{
+    expect(failed.thread.turns[0]?.errors).toEqual([{
       afterItemId: null,
       occurredAt: expect.any(Number),
       message: "Connection reset while streaming",

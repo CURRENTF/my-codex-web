@@ -2,8 +2,11 @@ import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import type { AdapterEvent, AttachmentReference, ListSessionsInput, SessionSettings } from "@codex-web/codex-adapter";
-import type { BackendOption, ModelOption, SessionCost, SessionItem, SessionThread, SessionTurn, UserMessagePart } from "@codex-web/shared-types";
+import type {
+  AdapterEvent, AttachmentReference, BackendOption, ListSessionsInput, ModelOption, SessionCost,
+  SessionItem, SessionSettings, SessionThread, SessionTurn, UserMessagePart,
+} from "@codex-web/shared-types";
+import { AppError } from "./app-error.js";
 import { imageMimeFromName } from "./attachment-store.js";
 import { AgyProcess, agyQuery } from "./agy-process.js";
 
@@ -17,7 +20,7 @@ interface LiveSession {
   idleToolUpdates: Map<number, any>;
   settleTimer?: NodeJS.Timeout;
 }
-const unsupported = (feature: string): never => { throw Object.assign(new Error(`agy 暂不支持 ${feature}`), { statusCode: 400 }); };
+const unsupported = (feature: string): never => { throw new AppError(400, null, `agy 暂不支持 ${feature}`); };
 function unfinishedToolFailure(turn: SessionTurn): string | undefined {
   if (turn.items.some((item) => item.type === "agentMessage" && item.text.trim())) return;
   const lastTool = turn.items.findLast((item) => item.type === "genericToolCall");

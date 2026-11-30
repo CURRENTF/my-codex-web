@@ -5,8 +5,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { MultipartFile } from "@fastify/multipart";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import type { AdapterEvent } from "@codex-web/codex-adapter";
-import type { SessionItem, SessionThread, SessionTurn, UploadedAttachment, UserMessagePart } from "@codex-web/shared-types";
+import type { AdapterEvent, SessionItem, SessionThread, SessionTurn, UploadedAttachment, UserMessagePart } from "@codex-web/shared-types";
 
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 export const MAX_ATTACHMENTS_PER_MESSAGE = 10;

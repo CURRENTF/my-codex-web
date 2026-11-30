@@ -10,7 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { FolderOpen, List, LockKey, ShieldWarning, SpinnerGap, TerminalWindow, Trash, WarningCircle, WifiSlash, X } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router";
-import type { BootstrapPayload, Preferences, Project, SessionSummary, TurnUiEventPayload, UiEvent } from "@codex-web/shared-types";
+import type { BootstrapPayload, Preferences, Project, SessionSummary, SessionSummaryUiEventPayload, UiEvent } from "@codex-web/shared-types";
 import { api, authenticateWebUi, bootstrap, endpoints, isPasswordRequiredError, newClientRequestId, type SessionPayload } from "./api";
 import { applySessionEvent } from "./live-session";
 import { fetchMergedSession } from "./session-query";
@@ -182,7 +182,7 @@ export function App() {
     const applyEvent = (event: UiEvent) => {
       if (event.seq <= useAppStore.getState().lastEventSeq) return;
       const liveDeltas = useAppStore.getState().deltas;
-      const eventConnectionState = event.type === "connection.changed" ? (event.payload as { state?: string }).state : undefined;
+      const eventConnectionState = event.type === "connection.changed" ? event.payload.state : undefined;
       if (eventConnectionState !== "connected") consume(event);
       if (eventConnectionState === "connected") void refreshSnapshot().catch(recoverSnapshot);
       if (event.type === "backend.connection.changed") void client.invalidateQueries({ queryKey: ["bootstrap"] });
@@ -190,8 +190,8 @@ export function App() {
         void client.invalidateQueries({ queryKey: ["account-rate-limits"] });
       }
       if (event.type === "session.summary.updated" && event.threadId) {
-        const summaryPayload = typeof event.payload === "object" && event.payload !== null
-          ? event.payload as { reason?: string; name?: string | null; pinned?: boolean; scheduledPollingEnabled?: boolean; prefill?: unknown; summary?: SessionSummary }
+        const summaryPayload: Partial<SessionSummaryUiEventPayload> = typeof event.payload === "object" && event.payload !== null
+          ? event.payload
           : {};
         applyCachedSessionSummaryEvent(
           client,
@@ -212,7 +212,7 @@ export function App() {
         if (typeof prefill === "string" && prefill) useAppStore.getState().restorePrefill(event.threadId, prefill);
       }
       if (event.type === "turn.completed" && event.threadId) {
-        const turn = (event.payload as Partial<TurnUiEventPayload>).turn;
+        const turn = event.payload.turn;
         const context = notificationContext.current;
         if (turn) {
           const input = {

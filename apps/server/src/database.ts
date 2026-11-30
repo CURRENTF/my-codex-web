@@ -2,7 +2,7 @@ import type { CostLedger } from "./token-cost.js";
 import Database from "better-sqlite3";
 import { mkdirSync, statSync } from "node:fs";
 import path from "node:path";
-import type { AccessMode, Preferences, Project } from "@codex-web/shared-types";
+import type { AccessMode, Preferences, Project, PromptSchedule } from "@codex-web/shared-types";
 
 const DEFAULT_PREFERENCES: Preferences = {
   sidebarMode: "recent",
@@ -86,6 +86,26 @@ export class Repositories {
 
   setCostLedger(threadId: string, ledger: CostLedger): void {
     this.db.prepare("INSERT INTO session_cost_usage (thread_id, ledger_json) VALUES (?, ?) ON CONFLICT(thread_id) DO UPDATE SET ledger_json = excluded.ledger_json").run(threadId, JSON.stringify(ledger));
+  }
+
+  getPromptSchedule(threadId: string): PromptSchedule | null {
+    const row = this.db.prepare("SELECT value FROM prompt_schedules WHERE thread_id = ?").get(threadId) as { value: string } | undefined;
+    return row ? JSON.parse(row.value) as PromptSchedule : null;
+  }
+
+  listPromptSchedules(): PromptSchedule[] {
+    const rows = this.db.prepare("SELECT value FROM prompt_schedules").all() as { value: string }[];
+    return rows.map((row) => JSON.parse(row.value) as PromptSchedule);
+  }
+
+  listEnabledPromptScheduleThreadIds(): string[] {
+    const rows = this.db.prepare("SELECT thread_id FROM prompt_schedules WHERE json_extract(value, '$.enabled') = 1").all() as { thread_id: string }[];
+    return rows.map((row) => row.thread_id);
+  }
+
+  setPromptSchedule(value: PromptSchedule): void {
+    this.db.prepare("INSERT INTO prompt_schedules VALUES (?, ?) ON CONFLICT(thread_id) DO UPDATE SET value = excluded.value")
+      .run(value.threadId, JSON.stringify(value));
   }
 
   listProjects(): Project[] {
@@ -359,6 +379,10 @@ export class Repositories {
         added_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0,
         pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
         FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+      );
+      CREATE TABLE IF NOT EXISTS prompt_schedules (
+        thread_id TEXT PRIMARY KEY REFERENCES project_sessions(thread_id) ON DELETE CASCADE,
+        value TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS thread_ui_state (
         thread_id TEXT PRIMARY KEY, last_completed_at INTEGER,

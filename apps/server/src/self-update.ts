@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { appendFile, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { RuntimeState, SelfUpdateStatus, SubagentAgentStatus } from "@codex-web/shared-types";
+import { AppError } from "./app-error.js";
 
 const COMMAND_OUTPUT_LIMIT = 24_000;
 const GIT_TIMEOUT_MS = 2 * 60_000;
@@ -165,8 +166,12 @@ export interface SelfUpdateManagerOptions {
   assertSafeToDeploy?: () => Promise<void> | void;
 }
 
-export class SelfUpdateUnavailableError extends Error {}
-export class SelfUpdateConflictError extends Error {}
+export class SelfUpdateUnavailableError extends AppError {
+  constructor(message?: string, options?: ErrorOptions) { super(409, "update_unavailable", message, undefined, options); }
+}
+export class SelfUpdateConflictError extends AppError {
+  constructor(message?: string, options?: ErrorOptions) { super(409, "update_in_progress", message, undefined, options); }
+}
 
 export class SelfUpdateManager {
   private readonly repository: string;

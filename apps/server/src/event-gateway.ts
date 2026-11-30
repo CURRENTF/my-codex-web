@@ -1,9 +1,14 @@
 import { EventEmitter } from "node:events";
 import type { IncomingMessage } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
-import type { UiEvent } from "@codex-web/shared-types";
+import type { UiEvent, UiEventPayloads } from "@codex-web/shared-types";
 
-export class EventGateway extends EventEmitter {
+type EventIds = Pick<UiEvent, "threadId" | "sideChatId">;
+type EventArgs = {
+  [Type in keyof UiEventPayloads]: [type: Type, payload: UiEventPayloads[Type], ids?: EventIds];
+}[keyof UiEventPayloads];
+
+export class EventGateway extends EventEmitter<{ event: [UiEvent] }> {
   private readonly server = new WebSocketServer({ noServer: true });
   private seq = 0;
 
@@ -25,8 +30,8 @@ export class EventGateway extends EventEmitter {
     this.server.handleUpgrade(request, socket, head, (webSocket) => this.server.emit("connection", webSocket, request));
   }
 
-  publish(type: string, payload: unknown, ids: { threadId?: string; sideChatId?: string } = {}): UiEvent {
-    const event = this.event(type, payload, ids);
+  publish(...args: EventArgs): UiEvent {
+    const event = this.event(...args);
     const data = JSON.stringify(event);
     for (const client of this.server.clients) {
       if (client.readyState === WebSocket.OPEN) client.send(data);
@@ -40,7 +45,8 @@ export class EventGateway extends EventEmitter {
     this.server.close();
   }
 
-  private event(type: string, payload: unknown, ids: { threadId?: string; sideChatId?: string } = {}): UiEvent {
-    return { seq: ++this.seq, type, emittedAt: Date.now(), payload, ...ids };
+  private event(...[type, payload, ids = {}]: EventArgs): UiEvent {
+    // The tuple pairs each event type with its payload before adding the envelope.
+    return { seq: ++this.seq, type, emittedAt: Date.now(), payload, ...ids } as UiEvent;
   }
 }

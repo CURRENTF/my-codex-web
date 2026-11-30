@@ -1,17 +1,43 @@
 import { EventEmitter } from "node:events";
-import { CodexAdapter, type SessionSettings } from "@codex-web/codex-adapter";
-import { sessionBackend, type BackendId, type BackendOption } from "@codex-web/shared-types";
+import type { CodexAdapter } from "@codex-web/codex-adapter";
+import {
+  sessionBackend, type AttachmentReference, type BackendId, type BackendOption, type Goal, type GoalUpdate,
+  type ListedSession, type ListSessionsInput, type ResumedSession, type ReviewTarget, type SessionCost,
+  type SessionSettings, type SessionThread, type SessionTurn, type SkillOption, type SkillReference,
+} from "@codex-web/shared-types";
+import { AppError } from "./app-error.js";
 import { PiAdapter } from "./pi-adapter.js";
 import { AgyAdapter } from "./agy-adapter.js";
 
 /** The service consumes operations, never the Codex transport or process supervisor. */
-export type AgentBackend = Pick<CodexAdapter,
-  "readSession" | "resumeSession" | "startSession" | "startTurn" | "steerTurn" | "interruptTurn" |
-  "listSessions" | "listSkills" | "readSessionCost" | "renameSession" | "archiveSession" | "unsubscribe" |
-  "forkSession" | "createSideChat" | "createEmptySideChat" | "getGoal" | "setGoal" | "clearGoal" |
-  "compactThread" | "startReview" | "respondPendingRequest" | "restartForRecovery"> & {
+export interface AgentBackend {
+  readSession(threadId: string): Promise<SessionThread>;
+  resumeSession(threadId: string, settings?: Partial<SessionSettings>): Promise<ResumedSession>;
+  startSession(cwd: string, settings: SessionSettings, ephemeral?: boolean, threadSource?: string): Promise<{ thread: SessionThread }>;
+  startTurn(threadId: string, cwd: string, text: string, settings: SessionSettings, clientUserMessageId: string,
+    skills?: readonly SkillReference[], attachments?: readonly AttachmentReference[]): Promise<{ turn: SessionTurn }>;
+  steerTurn(threadId: string, expectedTurnId: string, text: string, clientUserMessageId: string,
+    skills?: readonly SkillReference[], attachments?: readonly AttachmentReference[]): Promise<{ turnId: string }>;
+  interruptTurn(threadId: string, turnId: string): Promise<void>;
+  listSessions(input?: ListSessionsInput): Promise<{ data: ListedSession[]; nextCursor: string | null }>;
+  listSkills(cwd: string): Promise<SkillOption[]>;
+  readSessionCost(threadId: string): Promise<SessionCost>;
+  renameSession(threadId: string, name: string): Promise<void>;
+  archiveSession(threadId: string): Promise<void>;
+  unsubscribe(threadId: string): Promise<void>;
+  forkSession(threadId: string, lastTurnId: string | null, settings: SessionSettings, ephemeral?: boolean,
+    cwd?: string, threadSource?: string): Promise<{ thread: SessionThread }>;
+  createSideChat(threadId: string, lastTurnId: string | null, settings: SessionSettings, cwd?: string): Promise<{ thread: SessionThread }>;
+  createEmptySideChat(cwd: string, settings: SessionSettings): Promise<{ thread: SessionThread }>;
+  getGoal(threadId: string): Promise<Goal | null>;
+  setGoal(params: GoalUpdate): Promise<Goal>;
+  clearGoal(threadId: string): Promise<void>;
+  compactThread(threadId: string): Promise<void>;
+  startReview(threadId: string, target: ReviewTarget): Promise<{ reviewThreadId: string; turn: SessionTurn }>;
+  respondPendingRequest(requestId: string, allow: boolean, answers?: Record<string, string[]>): void;
+  restartForRecovery(): boolean;
   generateSessionTitle(cwd: string, userRequest: string, assistantOutcome: string, threadId?: string): Promise<string | null>;
-};
+}
 
 export class BackendRouter extends EventEmitter implements AgentBackend {
   constructor(readonly codex: CodexAdapter, readonly pi: PiAdapter, readonly agy?: AgyAdapter) {
@@ -42,7 +68,7 @@ export class BackendRouter extends EventEmitter implements AgentBackend {
     return backend === "pi" ? this.pi : this.codex;
   }
   private forSession(id: string) { return this.forBackend(sessionBackend(id)); }
-  private codexOnly(id: string, feature: string) { if (sessionBackend(id) !== "codex") throw Object.assign(new Error(`${sessionBackend(id)} 暂不支持 ${feature}`), { statusCode: 400 }); return this.codex; }
+  private codexOnly(id: string, feature: string) { if (sessionBackend(id) !== "codex") throw new AppError(400, null, `${sessionBackend(id)} 暂不支持 ${feature}`); return this.codex; }
   startSession: AgentBackend["startSession"] = (cwd, settings, ephemeral, source) =>
     this.forBackend(settings.backend ?? "codex").startSession(cwd, settings, ephemeral, source);
   readSession: AgentBackend["readSession"] = (id) => this.forSession(id).readSession(id);

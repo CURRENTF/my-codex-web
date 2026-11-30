@@ -1,5 +1,5 @@
 import { AgyAdapter } from "./agy-adapter.js";
-import { sessionBackend, BACKEND_IDS } from "@codex-web/shared-types";
+import { sessionBackend, BACKEND_IDS, type ReviewTarget } from "@codex-web/shared-types";
 import { BackendRouter } from "./agent-backend.js";
 import { PiAdapter } from "./pi-adapter.js";
 import { sessionSyncResponse } from "./session-sync.js";
@@ -16,17 +16,18 @@ import cookie from "@fastify/cookie";
 import multipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
 import { z } from "zod";
-import { CodexAdapter, JsonRpcError, OperationUncertainError, type ReviewTarget } from "@codex-web/codex-adapter";
+import { CodexAdapter, JsonRpcError, OperationUncertainError } from "@codex-web/codex-adapter";
+import { AppError } from "./app-error.js";
 import { config } from "./config.js";
 import { Repositories } from "./database.js";
-import { DirectoryBrowserError, listDirectories } from "./directory-browser.js";
+import { listDirectories } from "./directory-browser.js";
 import { EventGateway } from "./event-gateway.js";
 import { pickDirectory, revealDirectory } from "./native-directory-picker.js";
 import { ProjectIndexer } from "./project-indexer.js";
 import { RequestDeduplicator } from "./request-deduplicator.js";
 import { ThreadRuntimeRegistry } from "./runtime-registry.js";
 import { isAllowedSocketContext, localRequestError, localSecurityAllowLists, parseCookieHeader } from "./local-security.js";
-import { ActiveTurnConflictError, ActiveTurnIdentityError, ForkBoundaryError, ProjectUnavailableError, SessionDisconnectedError, SessionService, SideChatCloseTimeoutError, SteerConflictError, UncertainTurnAppliedError, UnknownSkillError } from "./session-service.js";
+import { SessionService } from "./session-service.js";
 import { KeyedOperationLock } from "./keyed-operation-lock.js";
 import { ConnectionRecovery, type AppServerConnectionState } from "./connection-recovery.js";
 import { safeErrorForLog } from "./safe-error.js";
@@ -34,9 +35,9 @@ import { LoginAttemptLimiter, verifyPassword } from "./password-auth.js";
 import { AttachmentStore, MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_MESSAGE, streamLocalFile } from "./attachment-store.js";
 import { acceptsSpaDocument } from "./spa-fallback.js";
 import { htmlPreviewPolicy, htmlPreviewShell } from "./html-preview.js";
-import { CodeViewError, CodeViewFiles } from "./code-view.js";
+import { CodeViewFiles } from "./code-view.js";
 import { restoreSubagentSnapshot } from "./subagent-restoration.js";
-import { countUpdateBlockingExecutions, SelfUpdateConflictError, SelfUpdateManager, SelfUpdateUnavailableError } from "./self-update.js";
+import { countUpdateBlockingExecutions, SelfUpdateManager } from "./self-update.js";
 
 const idSchema = z.string().min(1).max(200);
 const requestIdSchema = z.string().uuid().or(z.string().min(12).max(200));
@@ -251,7 +252,10 @@ export async function createServer() {
   });
 
   app.setErrorHandler((error, _request, reply) => {
-    if (error instanceof CodeViewError) return reply.code(error.statusCode).send({ message: error.message, ...(error.file ? { file: error.file } : {}) });
+    if (error instanceof AppError) {
+      if (error.statusCode === 500) app.log.error({ error: safeErrorForLog(error) }, "Request failed");
+      return reply.code(error.statusCode).send(error.toResponse());
+    }
     if (_request.url.startsWith("/api/code/") && error instanceof Error && "code" in error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (code === "ENOENT" || code === "ENOTDIR") return reply.code(404).send({ message: "文件或目录已不存在，请刷新目录。" });
@@ -259,19 +263,6 @@ export async function createServer() {
     }
     if ((error as { code?: string }).code === "FST_REQ_FILE_TOO_LARGE") return reply.code(413).send({ error: "attachment_too_large", message: `单个附件不能超过 ${Math.floor(MAX_ATTACHMENT_BYTES / 1024 / 1024)} MiB。` });
     if (error instanceof z.ZodError) return reply.code(400).send({ error: "Invalid request", details: z.treeifyError(error) });
-    if (error instanceof DirectoryBrowserError) return reply.code(error.statusCode).send({ error: error.code, message: error.message });
-    if (error instanceof SteerConflictError) return reply.code(409).send({ error: "turn_finished", message: error.message });
-    if (error instanceof ForkBoundaryError) return reply.code(409).send({ error: "invalid_fork_boundary", message: error.message });
-    if (error instanceof ActiveTurnConflictError) return reply.code(409).send({ error: "active_turn", message: error.message });
-    if (error instanceof ActiveTurnIdentityError) return reply.code(409).send({ error: "active_turn_unknown", message: error.message });
-    if (error instanceof ProjectUnavailableError) return reply.code(409).send({ error: "project_unavailable", message: error.message });
-    if (error instanceof SessionDisconnectedError) return reply.code(409).send({ error: "session_disconnected", message: error.message });
-    if (error instanceof UncertainTurnAppliedError) return reply.code(409).send({ error: "uncertain_turn_applied", message: error.message });
-    if (error instanceof SideChatCloseTimeoutError) return reply.code(409).send({ error: "side_chat_still_running", message: error.message });
-    if (error instanceof UnknownSkillError) return reply.code(400).send({ error: "unknown_skill", message: error.message, skillNames: error.skillNames });
-    if (error instanceof ServiceRestartConflictError) return reply.code(409).send({ error: "restart_unavailable", message: error.message });
-    if (error instanceof SelfUpdateUnavailableError) return reply.code(409).send({ error: "update_unavailable", message: error.message });
-    if (error instanceof SelfUpdateConflictError) return reply.code(409).send({ error: "update_in_progress", message: error.message });
     if (error instanceof JsonRpcError && /already has an active writer/i.test(error.message)) return reply.code(409).send({
       error: "session_writer_conflict", message: "此对话正被另一个 Codex App Server 占用；请使用共享连接，或在另一端关闭该对话后重试。",
     });

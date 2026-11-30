@@ -1,5 +1,4 @@
-import type { SessionCost } from "@codex-web/shared-types";
-import type { TokenTotals } from "@codex-web/codex-adapter";
+import type { SessionCost, TokenTotals } from "@codex-web/shared-types";
 
 export type CostGroup = SessionCost["groups"][number];
 export interface CostLedger { total: TokenTotals; groups: CostGroup[]; notes: string[] }
