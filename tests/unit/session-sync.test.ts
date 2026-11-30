@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sessionSyncResponse } from "../../apps/server/src/session-sync.js";
+import { sessionSyncResponse } from "../../apps/server/src/services/session-sync.js";
 
 const turn = (id: string, text = id, status = "completed") => ({ id, status, items: [{ text }] });
 describe("session prefix synchronization", () => {

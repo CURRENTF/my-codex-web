@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { FolderOpen, LockKey, ShieldWarning, SpinnerGap, WarningCircle } from "@phosphor-icons/react";
-import { authenticateWebUi } from "../api";
+import { authenticateWebUi } from "../lib/api";
 
 export function AuthGate() {
   return <main className="blocking-page"><div className="blocking-panel"><div className="blocking-icon"><ShieldWarning size={28} weight="fill" /></div><h1>需要 Codex 登录</h1><p>请先在启动 Codex Web 所使用的 CODEX_HOME 中通过 CLI 完成登录，然后重新启动服务。</p><code>codex login</code><p className="blocking-note">Web UI 不读取或保存凭证。</p></div></main>;

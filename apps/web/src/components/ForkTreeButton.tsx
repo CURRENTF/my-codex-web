@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { GitFork } from "@phosphor-icons/react";
 import * as Popover from "@radix-ui/react-popover";
 import type { SessionSummary } from "@codex-web/shared-types";
-import { forkPositionLabel, layoutForkTree, sessionForkTree, type ForkTreeEntry } from "../fork-tree";
+import { forkPositionLabel, layoutForkTree, sessionForkTree, type ForkTreeEntry } from "../features/session/fork-tree";
 
 function ForkDiagram({ entries, threadId, onOpen }: {
   entries: ForkTreeEntry[]; threadId: string; onOpen(id: string): void;

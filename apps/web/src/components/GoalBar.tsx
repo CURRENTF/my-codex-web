@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { Check, Flag, Pause, Trash } from "@phosphor-icons/react";
 import * as Popover from "@radix-ui/react-popover";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, newClientRequestId, type Goal } from "../api";
-import { goalUpdateInput } from "../goal-update";
+import { api, newClientRequestId, type Goal } from "../lib/api";
+import { goalUpdateInput } from "../features/session/goal-update";
 import { SettingsSelect } from "./SettingsSelect";
 
 const statusOptions = [

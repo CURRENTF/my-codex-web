@@ -14,7 +14,7 @@ vi.mock("@codex-web/codex-adapter", async (original) => {
     stop() {}
   } };
 });
-vi.mock("../../apps/server/src/config.js", () => ({ config: {
+vi.mock("../../apps/server/src/infra/config.js", () => ({ config: {
   host: "127.0.0.1", port: 7373, dataDir: testConfig.directory,
   databasePath: `${testConfig.directory}/app.db`, projectRoot: testConfig.directory,
   codexHome: `${testConfig.directory}/codex`, codexCommand: "unused", version: "test",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resizeComposerTextarea } from "../../apps/web/src/composer-textarea.js";
+import { resizeComposerTextarea } from "../../apps/web/src/features/composer/composer-textarea.js";
 
 function textarea(scrollHeight: number): HTMLTextAreaElement {
   return { scrollHeight, style: { height: "", overflowY: "" } } as HTMLTextAreaElement;

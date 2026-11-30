@@ -2,8 +2,8 @@ import { chmod, mkdtemp, mkdir, open, readFile, writeFile, rm, realpath, rename,
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CodeViewFiles, MAX_CODE_BYTES } from "../../apps/server/src/code-view";
-import { codeViewUrl, fileDownloadUrl, isDownloadOnlyFile } from "../../apps/web/src/code-view-url";
+import { CodeViewFiles, MAX_CODE_BYTES } from "../../apps/server/src/services/code-view";
+import { codeViewUrl, fileDownloadUrl, isDownloadOnlyFile } from "../../apps/web/src/features/code-view/code-view-url";
 
 describe("built-in workspace editor", () => {
   let base: string, root: string, target: string, files: CodeViewFiles;

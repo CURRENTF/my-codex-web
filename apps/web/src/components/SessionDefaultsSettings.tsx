@@ -1,6 +1,6 @@
 import { BACKEND_IDS, BACKEND_LABELS, type ModelOption } from "@codex-web/shared-types";
-import { modelDefaultsForBackend, useComposerPreferences } from "../composer-preferences";
-import { useBackendCatalog } from "../backend-catalog";
+import { modelDefaultsForBackend, useComposerPreferences } from "../features/composer/composer-preferences";
+import { useBackendCatalog } from "../lib/backend-catalog";
 import { SettingsSelect } from "./SettingsSelect";
 
 export function SessionDefaultsSettings({ models: codexModels }: { models: ModelOption[] }) {

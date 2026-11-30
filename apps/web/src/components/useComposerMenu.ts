@@ -3,7 +3,7 @@ import type { ModelOption, SkillOption } from "@codex-web/shared-types";
 import {
   commandArgumentSuggestions, composerTrigger, isCompletedSkillTrigger,
   slashArgumentTrigger, slashCommands, type CompletedSkillMention,
-} from "../composer-commands";
+} from "../features/composer/composer-commands";
 
 type MenuOption = { key: string; value: string; label: string; description?: string; meta?: string };
 type MenuState = { kind: "command" | "skill" | "argument"; options: MenuOption[]; title: string; hint: string };

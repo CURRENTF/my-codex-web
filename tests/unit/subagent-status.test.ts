@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { SubagentRuntime } from "@codex-web/shared-types";
 import { SubagentAgentRow, SubagentStatusView } from "../../apps/web/src/components/SubagentStatus";
-import { descendantSubagents, effectiveSubagentSettings, subagentStateLabel } from "../../apps/web/src/subagent-presentation";
+import { descendantSubagents, effectiveSubagentSettings, subagentStateLabel } from "../../apps/web/src/features/session/subagent-presentation";
 
 function agent(overrides: Partial<SubagentRuntime> & Pick<SubagentRuntime, "threadId" | "parentThreadId">): SubagentRuntime {
   return {

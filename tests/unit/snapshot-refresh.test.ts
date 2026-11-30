@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { synchronizeLiveSnapshot } from "../../apps/web/src/snapshot-refresh";
+import { synchronizeLiveSnapshot } from "../../apps/web/src/features/session/snapshot-refresh";
 
 describe("synchronizeLiveSnapshot", () => {
   it("resumes buffered events before slow Session refetches finish", async () => {

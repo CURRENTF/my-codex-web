@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SessionItem, SessionTurnError } from "@codex-web/shared-types";
-import { groupTimelineItems } from "../../apps/web/src/timeline-presentation";
+import { groupTimelineItems } from "../../apps/web/src/features/session/timeline-presentation";
 
 const items: SessionItem[] = [
   { type: "userMessage", id: "user", content: [{ type: "text", text: "start" }] },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Project, SessionSummary } from "@codex-web/shared-types";
-import { canBranchSession, recentSessionToAutoOpen, sessionCreationProjectId } from "../../apps/web/src/session-selection";
+import { canBranchSession, recentSessionToAutoOpen, sessionCreationProjectId } from "../../apps/web/src/features/session/session-selection";
 
 function project(id: string): Project {
   return {

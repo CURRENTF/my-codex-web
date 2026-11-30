@@ -1,8 +1,8 @@
-import { appUrl } from "../app-base";
+import { appUrl } from "../lib/app-base";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowUp, DownloadSimple, FileCode, FloppyDisk, Folder, ArrowClockwise } from "@phosphor-icons/react";
-import { api, ApiError, authenticateWebUi, bootstrap } from "../api";
-import { fileDownloadUrl } from "../code-view-url";
+import { api, ApiError, authenticateWebUi, bootstrap } from "../lib/api";
+import { fileDownloadUrl } from "../features/code-view/code-view-url";
 import { DownloadLink } from "./DownloadLink";
 import { HtmlPreview } from "./HtmlPreview";
 import "../code-view.css";

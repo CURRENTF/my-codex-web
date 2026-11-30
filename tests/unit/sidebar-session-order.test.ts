@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RuntimeState, SessionSummary } from "@codex-web/shared-types";
-import { sortSidebarSessions } from "../../apps/web/src/sidebar-session-order";
+import { sortSidebarSessions } from "../../apps/web/src/features/session/sidebar-session-order";
 
 function session(threadId: string, createdAt: number, updatedAt: number, runtimeState: RuntimeState = "idle", pinned = false): SessionSummary {
   return {

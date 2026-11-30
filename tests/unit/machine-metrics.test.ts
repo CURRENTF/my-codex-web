@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach, beforeEach } from "vitest";
-import { cpuUtilization, parseNvidiaMetrics, MachineMetricsSampler } from "../../apps/server/src/machine-metrics";
+import { cpuUtilization, parseNvidiaMetrics, MachineMetricsSampler } from "../../apps/server/src/services/machine-metrics";
 import { cpus } from "node:os";
 
 const { runNvidia } = vi.hoisted(() => ({ runNvidia: vi.fn() }));

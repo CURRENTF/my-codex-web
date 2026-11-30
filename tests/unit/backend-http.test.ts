@@ -12,7 +12,7 @@ vi.mock("@codex-web/codex-adapter", async (original) => {
     async start() {} stop() {}
   } };
 });
-vi.mock("../../apps/server/src/config.js", () => ({ config: {
+vi.mock("../../apps/server/src/infra/config.js", () => ({ config: {
   host: "127.0.0.1", port: 7373, dataDir: state.directory, databasePath: `${state.directory}/app.db`, projectRoot: state.directory,
   codexHome: `${state.directory}/codex`, codexCommand: "unused", piCommand: path.resolve("tests/fixtures/pi-rpc.mjs"), agyCommand: path.resolve("tests/fixtures/agy-cli.mjs"), version: "test",
   sessionCookieName: "backend_test", passwordHash: null, cookieSecure: false, allowViteOrigin: false, publicOrigins: [], trustProxy: false,

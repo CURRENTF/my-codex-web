@@ -2,7 +2,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { countUpdateBlockingExecutions, launchRestartProcess, parseCommandJson, runProcess, SelfUpdateManager, type ProcessRunner, type RestartLauncher } from "../../apps/server/src/self-update";
+import { countUpdateBlockingExecutions, launchRestartProcess, parseCommandJson, runProcess, SelfUpdateManager, type ProcessRunner, type RestartLauncher } from "../../apps/server/src/services/self-update";
 
 const temporaryDirectories: string[] = [];
 const currentCommit = "1111111111111111111111111111111111111111";

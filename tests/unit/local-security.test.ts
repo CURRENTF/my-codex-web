@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import Fastify from "fastify";
 import cookie from "@fastify/cookie";
-import { isAllowedSocketContext, localRequestError, localSecurityAllowLists, parseCookieHeader } from "../../apps/server/src/local-security";
+import { isAllowedSocketContext, localRequestError, localSecurityAllowLists, parseCookieHeader } from "../../apps/server/src/infra/local-security";
 
 const hosts = new Set(["127.0.0.1:7373"]);
 const origins = new Set(["http://127.0.0.1:7373"]);

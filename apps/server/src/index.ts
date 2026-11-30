@@ -1,5 +1,5 @@
 import open from "open";
-import { config } from "./config.js";
+import { config } from "./infra/config.js";
 import { createServer } from "./server.js";
 
 const server = await createServer();

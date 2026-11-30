@@ -1,10 +1,10 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import type { Repositories } from "../database.js";
-import { listDirectories } from "../directory-browser.js";
-import { pickDirectory, revealDirectory } from "../native-directory-picker.js";
-import type { ProjectIndexer } from "../project-indexer.js";
-import type { SessionService } from "../session-service.js";
+import type { Repositories } from "../persistence/database.js";
+import { listDirectories } from "../services/directory-browser.js";
+import { pickDirectory, revealDirectory } from "../services/native-directory-picker.js";
+import type { ProjectIndexer } from "../services/project-indexer.js";
+import type { SessionService } from "../services/session-service.js";
 import type { RunMutationOnce } from "./context.js";
 import { idSchema, requestIdSchema } from "./schemas.js";
 

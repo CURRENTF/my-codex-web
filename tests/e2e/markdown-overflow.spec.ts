@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 const stylesPath = fileURLToPath(new URL("../../apps/web/src/styles.css", import.meta.url));
-const sourceStyles = (await readFile(stylesPath, "utf8")).replace('@import "tailwindcss";', "");
+const sourceStyles = await readFile(stylesPath, "utf8");
 
 test("keeps long Markdown code scrolling inside its block instead of the Timeline", async ({ page }) => {
   await page.setViewportSize({ width: 560, height: 720 });
@@ -40,7 +40,7 @@ test("keeps long Markdown code scrolling inside its block instead of the Timelin
   expect(codeOverflow.scrollWidth).toBeGreaterThan(codeOverflow.clientWidth);
 });
 
-test("shows Markdown bullets, numbers, and nested indentation after preflight", async ({ page }) => {
+test("shows Markdown bullets, numbers, and nested indentation with the base reset", async ({ page }) => {
   await page.setContent(`
     <article class="agent-message">
       <div class="agent-message-text">
@@ -68,7 +68,7 @@ test("shows Markdown bullets, numbers, and nested indentation after preflight", 
   ]);
 });
 
-test("shows a visible Markdown heading hierarchy after preflight", async ({ page }) => {
+test("shows a visible Markdown heading hierarchy with the base reset", async ({ page }) => {
   await page.setContent(`
     <article class="agent-message">
       <div class="agent-message-text">
@@ -82,7 +82,6 @@ test("shows a visible Markdown heading hierarchy after preflight", async ({ page
       </div>
     </article>
   `);
-  await page.addStyleTag({ content: "h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit;margin:0}" });
   await page.addStyleTag({ content: sourceStyles });
 
   const headings = await page.locator("[data-level]").evaluateAll((nodes) => nodes.map((node) => {

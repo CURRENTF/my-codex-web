@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { downloadFile } from "../../apps/web/src/file-download";
+import { downloadFile } from "../../apps/web/src/lib/file-download";
 
 const url = "/api/code/download?root=%2Fwork&path=%2Fdata%2Ftimeline.nsys-rep";
 const link = { href: "", download: "", hidden: false, click: vi.fn(), remove: vi.fn() };

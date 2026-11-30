@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { RequestDeduplicator } from "../../apps/server/src/request-deduplicator";
+import { RequestDeduplicator } from "../../apps/server/src/infra/request-deduplicator";
 
 describe("RequestDeduplicator", () => {
   it("shares the result of concurrent writes with the same request id", async () => {

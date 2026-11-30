@@ -1,14 +1,14 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import type { SessionSummary } from "@codex-web/shared-types";
-import type { SessionPayload } from "../../apps/web/src/api";
+import type { SessionPayload } from "../../apps/web/src/lib/api";
 import {
   applyCachedSessionSummaryEvent,
   optimisticallyRenameSession,
   patchCachedSessionSummary,
   removeCachedSessionSummary,
   upsertCachedSessionSummary,
-} from "../../apps/web/src/session-summary-cache";
+} from "../../apps/web/src/features/session/session-summary-cache";
 
 function summary(threadId: string, title: string, updatedAt: number): SessionSummary {
   return {

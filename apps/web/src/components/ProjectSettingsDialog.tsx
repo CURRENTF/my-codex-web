@@ -3,7 +3,7 @@ import { GearSix } from "@phosphor-icons/react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { AccessMode, ModelOption, Project } from "@codex-web/shared-types";
-import { api, newClientRequestId } from "../api";
+import { api, newClientRequestId } from "../lib/api";
 import { SettingsSelect } from "./SettingsSelect";
 import { AccessModeSelect } from "./AccessModeSelect";
 

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { apiErrorCode, expectedSteerTurnId, isTurnFinishedConflict } from "../../apps/web/src/composer-intent";
+import { apiErrorCode, expectedSteerTurnId, isTurnFinishedConflict } from "../../apps/web/src/features/composer/composer-intent";
 
 const composerSource = readFileSync(
   fileURLToPath(new URL("../../apps/web/src/components/Composer.tsx", import.meta.url)),

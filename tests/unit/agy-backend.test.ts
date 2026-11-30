@@ -3,10 +3,10 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgyAdapter } from "../../apps/server/src/agy-adapter.js";
-import { PiAdapter } from "../../apps/server/src/pi-adapter.js";
-import { BackendRouter } from "../../apps/server/src/agent-backend.js";
-import { ThreadRuntimeRegistry } from "../../apps/server/src/runtime-registry.js";
+import { AgyAdapter } from "../../apps/server/src/backends/agy-adapter.js";
+import { PiAdapter } from "../../apps/server/src/backends/pi-adapter.js";
+import { BackendRouter } from "../../apps/server/src/backends/agent-backend.js";
+import { ThreadRuntimeRegistry } from "../../apps/server/src/services/runtime-registry.js";
 import type { AdapterEvent } from "@codex-web/codex-adapter";
 
 const fixture = path.resolve("tests/fixtures/agy-cli.mjs");

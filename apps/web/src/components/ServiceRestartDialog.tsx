@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowClockwise, CheckCircle, SpinnerGap, WarningCircle } from "@phosphor-icons/react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ApiError, endpoints, isPasswordRequiredError } from "../api";
+import { ApiError, endpoints, isPasswordRequiredError } from "../lib/api";
 
 export function ServiceRestartDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [watching, setWatching] = useState<string | null>(null);

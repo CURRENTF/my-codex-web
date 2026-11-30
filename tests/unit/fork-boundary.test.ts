@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { CodexTurn } from "../../apps/web/src/api";
-import { forkBoundaryForTurn, questionForTurn } from "../../apps/web/src/fork-boundary";
+import type { CodexTurn } from "../../apps/web/src/lib/api";
+import { forkBoundaryForTurn, questionForTurn } from "../../apps/web/src/features/session/fork-boundary";
 
 function turn(id: string, status: CodexTurn["status"]): CodexTurn {
   return { id, status, items: [], startedAt: 1, completedAt: status === "inProgress" ? null : 2, durationMs: 1_000 };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commandOutputText, commandResultDisplay } from "../../apps/web/src/command-output";
+import { commandOutputText, commandResultDisplay } from "../../apps/web/src/features/session/command-output";
 
 describe("commandOutputText", () => {
   it("shows live command deltas before the completion item arrives", () => {

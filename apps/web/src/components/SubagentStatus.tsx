@@ -2,8 +2,8 @@ import { useMemo } from "react";
 import { Brain, GitFork, UsersThree } from "@phosphor-icons/react";
 import * as Popover from "@radix-ui/react-popover";
 import type { SubagentRuntime } from "@codex-web/shared-types";
-import { useAppStore } from "../store";
-import { descendantSubagents, displaySubagentState, effectiveSubagentSettings, subagentContextLabel, subagentDisplayName, subagentStateLabel } from "../subagent-presentation";
+import { useAppStore } from "../state/store";
+import { descendantSubagents, displaySubagentState, effectiveSubagentSettings, subagentContextLabel, subagentDisplayName, subagentStateLabel } from "../features/session/subagent-presentation";
 import { StatusIcon } from "./StatusIcon";
 
 const ACTIVE_STATES = new Set(["running", "waitingForInput"]);

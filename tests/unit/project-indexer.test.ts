@@ -4,9 +4,9 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Project } from "@codex-web/shared-types";
 import type { CodexAdapter } from "@codex-web/codex-adapter";
-import { Repositories } from "../../apps/server/src/database";
-import { isPathInside, longestProjectMatch, ProjectIndexer } from "../../apps/server/src/project-indexer";
-import { KeyedOperationLock } from "../../apps/server/src/keyed-operation-lock";
+import { Repositories } from "../../apps/server/src/persistence/database";
+import { isPathInside, longestProjectMatch, ProjectIndexer } from "../../apps/server/src/services/project-indexer";
+import { KeyedOperationLock } from "../../apps/server/src/infra/keyed-operation-lock";
 
 const databases: Repositories[] = [];
 afterEach(() => { for (const database of databases.splice(0)) database.close(); });

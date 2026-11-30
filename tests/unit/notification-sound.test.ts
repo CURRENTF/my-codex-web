@@ -26,7 +26,7 @@ describe("completion notification sound", () => {
 
   it("uses the bundled Mokugyo recording for preload, unlock, and playback", async () => {
     vi.stubGlobal("Audio", FakeAudio);
-    const sound = await import("../../apps/web/src/notification-sound");
+    const sound = await import("../../apps/web/src/lib/notification-sound");
 
     expect(sound.preloadCompletionNotificationSound()).toBe(true);
     expect(FakeAudio.instances).toHaveLength(1);
@@ -49,7 +49,7 @@ describe("completion notification sound", () => {
 
   it("fails quietly when HTML audio is unavailable", async () => {
     vi.stubGlobal("Audio", undefined);
-    const sound = await import("../../apps/web/src/notification-sound");
+    const sound = await import("../../apps/web/src/lib/notification-sound");
     expect(sound.preloadCompletionNotificationSound()).toBe(false);
     expect(sound.unlockCompletionNotificationSound()).toBe(false);
     expect(sound.playCompletionNotificationSound()).toBe(false);

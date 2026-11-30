@@ -1,6 +1,6 @@
 import { File as FileIcon, SpinnerGap, X } from "@phosphor-icons/react";
 import type { UploadedAttachment } from "@codex-web/shared-types";
-import { appUrl } from "../app-base";
+import { appUrl } from "../lib/app-base";
 
 function formatAttachmentSize(bytes: number): string {
   if (bytes < 1_024) return `${bytes} B`;

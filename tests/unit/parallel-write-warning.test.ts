@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shouldWarnAboutParallelFullAccess } from "../../apps/web/src/parallel-write-warning.js";
+import { shouldWarnAboutParallelFullAccess } from "../../apps/web/src/features/session/parallel-write-warning.js";
 
 describe("parallel workspace warning", () => {
   it("shows only while both panes are active with Full Access", () => {

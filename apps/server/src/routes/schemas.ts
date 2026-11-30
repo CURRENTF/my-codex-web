@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_ATTACHMENTS_PER_MESSAGE } from "../attachment-store.js";
+import { MAX_ATTACHMENTS_PER_MESSAGE } from "../persistence/attachment-store.js";
 
 export const idSchema = z.string().min(1).max(200);
 export const requestIdSchema = z.string().uuid().or(z.string().min(12).max(200));

@@ -2,12 +2,12 @@ import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter } from "react-router";
-import { appBasePath, appUrl } from "./app-base";
+import { appBasePath, appUrl } from "./lib/app-base";
 import { FastTooltips } from "./components/FastTooltips";
 import { App } from "./App";
 import "./styles.css";
 import "./liquid-glass.css";
-import { initializeAppearance } from "./appearance-preferences";
+import { initializeAppearance } from "./lib/appearance-preferences";
 
 const disposeAppearance = initializeAppearance();
 if (import.meta.hot) import.meta.hot.dispose(disposeAppearance);

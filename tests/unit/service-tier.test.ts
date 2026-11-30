@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { ModelOption } from "@codex-web/shared-types";
 import { projectAdapterEvent } from "@codex-web/codex-adapter";
-import type { SessionPayload } from "../../apps/web/src/api";
-import { applySessionEvent } from "../../apps/web/src/live-session";
-import { fastServiceTierForModel, serviceTierForModel } from "../../apps/web/src/service-tier";
+import type { SessionPayload } from "../../apps/web/src/lib/api";
+import { applySessionEvent } from "../../apps/web/src/features/session/live-session";
+import { fastServiceTierForModel, serviceTierForModel } from "../../apps/web/src/features/composer/service-tier";
 
 const fast = { id: "priority", name: "Fast", description: "1.5x speed, increased usage" };
 const model: ModelOption = {

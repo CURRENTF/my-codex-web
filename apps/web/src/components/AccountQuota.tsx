@@ -2,8 +2,8 @@ import { ArrowSquareOut } from "@phosphor-icons/react";
 import * as Popover from "@radix-ui/react-popover";
 import { useQuery } from "@tanstack/react-query";
 import type { AccountRateLimits, AccountRateLimitWindow } from "@codex-web/shared-types";
-import { api } from "../api";
-import { useAppStore } from "../store";
+import { api } from "../lib/api";
+import { useAppStore } from "../state/store";
 
 function windowLabel(window: AccountRateLimitWindow): string {
   const minutes = window.windowDurationMins;

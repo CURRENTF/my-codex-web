@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ArrowUp, CaretRight, Folder, FolderOpen, House, SpinnerGap, WarningCircle } from "@phosphor-icons/react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { useQuery } from "@tanstack/react-query";
-import { api } from "../api";
+import { api } from "../lib/api";
 
 interface DirectoryEntry {
   name: string;

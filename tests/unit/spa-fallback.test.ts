@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { acceptsSpaDocument } from "../../apps/server/src/spa-fallback.js";
+import { acceptsSpaDocument } from "../../apps/server/src/infra/spa-fallback.js";
 
 describe("SPA fallback", () => {
   it("serves the app shell only for browser document navigation", () => {

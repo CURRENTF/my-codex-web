@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SessionTurn } from "@codex-web/shared-types";
-import { userMessageIndexAtReadingLine, DEFAULT_USER_MESSAGE_TICKS, userMessageIndexAtProgress, userMessageTargets, userMessageText, userMessageTickCapacity, visibleUserMessageIndices } from "../../apps/web/src/user-message-navigation";
+import { userMessageIndexAtReadingLine, DEFAULT_USER_MESSAGE_TICKS, userMessageIndexAtProgress, userMessageTargets, userMessageText, userMessageTickCapacity, visibleUserMessageIndices } from "../../apps/web/src/features/session/user-message-navigation";
 
 describe("user message navigation", () => {
   it("uses a contiguous 20-message window before the viewport is measured", () => {

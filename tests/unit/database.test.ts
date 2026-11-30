@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
-import { Repositories } from "../../apps/server/src/database";
+import { Repositories } from "../../apps/server/src/persistence/database";
 
 const databases: Repositories[] = [];
 afterEach(() => { for (const database of databases.splice(0)) database.close(); });

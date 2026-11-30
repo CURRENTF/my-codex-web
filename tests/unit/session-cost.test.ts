@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { CodexAdapter, JsonRpcError } from "@codex-web/codex-adapter";
 import { projectSessionCost } from "../../packages/codex-adapter/src/session-cost";
-import { formatSessionCostUsd, sessionCostLabel } from "../../apps/web/src/session-cost-presentation";
-import { estimateTokenCost, recordTokenUsage } from "../../apps/server/src/token-cost";
+import { formatSessionCostUsd, sessionCostLabel } from "../../apps/web/src/features/session/session-cost-presentation";
+import { estimateTokenCost, recordTokenUsage } from "../../apps/server/src/services/token-cost";
 
 const response = (estimatedUsageUsdMicros: unknown) => ({ threadUsage: {
   threadId: "session-a", estimatedUsageUsdMicros,

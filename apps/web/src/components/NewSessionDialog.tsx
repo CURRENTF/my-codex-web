@@ -3,8 +3,8 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowRight, CheckCircle, Cpu, TerminalWindow, ArrowClockwise } from "@phosphor-icons/react";
 import { useQuery } from "@tanstack/react-query";
 import { BACKEND_IDS, BACKEND_LABELS, type BackendId, type BackendOption } from "@codex-web/shared-types";
-import { useComposerPreferences } from "../composer-preferences";
-import { api } from "../api";
+import { useComposerPreferences } from "../features/composer/composer-preferences";
+import { api } from "../lib/api";
 
 export function NewSessionDialog({ projectName, onClose, onCreate }: {
   projectName: string;

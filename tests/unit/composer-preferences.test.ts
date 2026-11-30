@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { composerWordCount, sessionCreationDefaults, useComposerPreferences } from "../../apps/web/src/composer-preferences";
+import { composerWordCount, sessionCreationDefaults, useComposerPreferences } from "../../apps/web/src/features/composer/composer-preferences";
 
 vi.hoisted(() => {
   const items = new Map<string, string>();

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FOCUS_RESCAN_INTERVAL_MS, shouldRunFocusRescan } from "../../apps/web/src/focus-rescan.js";
+import { FOCUS_RESCAN_INTERVAL_MS, shouldRunFocusRescan } from "../../apps/web/src/lib/focus-rescan.js";
 
 describe("focus-triggered Project rescans", () => {
   it("runs at most once per interval", () => {

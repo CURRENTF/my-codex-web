@@ -1,16 +1,16 @@
 import { ErrorTime } from "./ErrorNotice";
-import { appUrl } from "../app-base";
+import { appUrl } from "../lib/app-base";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowSquareOut, CaretRight, Check, CheckCircle, Clipboard, Code, DownloadSimple, File as FileIcon, FileCode, GitFork, ImageSquare, SpinnerGap, TerminalWindow, WarningCircle, Wrench, X, XCircle } from "@phosphor-icons/react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { mergeStreamingText, type SessionSummary } from "@codex-web/shared-types";
-import type { CodexItem, CodexTurn } from "../api";
-import { commandOutputText, commandResultDisplay } from "../command-output";
-import { useComposerPreferences } from "../composer-preferences";
-import { forkBoundaryForTurn } from "../fork-boundary";
-import { useAppStore, type OptimisticUserMessage } from "../store";
-import { formatTurnCompletedAt, formatTurnDuration, groupTimelineItems, unconfirmedOptimisticUserMessages, type ActivityItem } from "../timeline-presentation";
-import { userMessageTargets, userMessageText, type UserMessageTarget } from "../user-message-navigation";
+import type { CodexItem, CodexTurn } from "../lib/api";
+import { commandOutputText, commandResultDisplay } from "../features/session/command-output";
+import { useComposerPreferences } from "../features/composer/composer-preferences";
+import { forkBoundaryForTurn } from "../features/session/fork-boundary";
+import { useAppStore, type OptimisticUserMessage } from "../state/store";
+import { formatTurnCompletedAt, formatTurnDuration, groupTimelineItems, unconfirmedOptimisticUserMessages, type ActivityItem } from "../features/session/timeline-presentation";
+import { userMessageTargets, userMessageText, type UserMessageTarget } from "../features/session/user-message-navigation";
 import { AgentMessage, MarkdownMessage } from "./AgentMessage";
 import { UserMessageRail } from "./UserMessageRail";
 

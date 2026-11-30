@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
-import { appUrl } from "../app-base";
+import { appUrl } from "../lib/app-base";
 import { ArrowSquareOut, Check, CheckCircle, Clipboard, DownloadSimple, FileCode, FolderOpen, GitBranch, GitCommit, MagnifyingGlass, UploadSimple, WarningCircle, WarningDiamond, type Icon } from "@phosphor-icons/react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import "katex/dist/katex.min.css";
-import { normalizeLooseDisplayMath, parseAgentMessage, type CodeCommentBlock, type GitReceiptBlock } from "../agent-message-format";
-import { codeViewUrl, fileDownloadUrl, isDownloadOnlyFile } from "../code-view-url";
-import { normalizeStandaloneMermaid } from "../mermaid-renderer";
+import { normalizeLooseDisplayMath, parseAgentMessage, type CodeCommentBlock, type GitReceiptBlock } from "../features/session/agent-message-format";
+import { codeViewUrl, fileDownloadUrl, isDownloadOnlyFile } from "../features/code-view/code-view-url";
+import { normalizeStandaloneMermaid } from "../lib/mermaid-renderer";
 import { DownloadLink } from "./DownloadLink";
 import { MermaidDiagram } from "./MermaidDiagram";
 

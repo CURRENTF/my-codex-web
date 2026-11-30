@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { Goal } from "../../apps/web/src/api";
-import { goalUpdateInput } from "../../apps/web/src/goal-update";
+import type { Goal } from "../../apps/web/src/lib/api";
+import { goalUpdateInput } from "../../apps/web/src/features/session/goal-update";
 
 const goal: Goal = {
   threadId: "thread-1", objective: "Ship V1", tokenBudget: 80_000, status: "active",

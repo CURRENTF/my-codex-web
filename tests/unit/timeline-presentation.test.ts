@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { SessionItem } from "@codex-web/shared-types";
-import { canReconcileOptimisticUserMessages, formatTurnCompletedAt, formatTurnDuration, groupTimelineItems, unconfirmedOptimisticUserMessages } from "../../apps/web/src/timeline-presentation";
+import { canReconcileOptimisticUserMessages, formatTurnCompletedAt, formatTurnDuration, groupTimelineItems, unconfirmedOptimisticUserMessages } from "../../apps/web/src/features/session/timeline-presentation";
 
 describe("Timeline presentation", () => {
   it("formats completed Turn durations as minutes and seconds", () => {

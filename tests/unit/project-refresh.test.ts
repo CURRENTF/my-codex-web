@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { refreshProjectAvailability, refreshProjectAvailabilityAfterError } from "../../apps/web/src/project-refresh";
+import { refreshProjectAvailability, refreshProjectAvailabilityAfterError } from "../../apps/web/src/lib/project-refresh";
 
 describe("Project availability refresh", () => {
   it("refreshes both Project availability and Session discovery after a rescan", async () => {

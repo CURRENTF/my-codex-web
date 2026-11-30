@@ -1,6 +1,6 @@
 import { expect, test, type WebSocketRoute } from "@playwright/test";
 import type { BootstrapPayload, Project, SessionSummary } from "@codex-web/shared-types";
-import type { SessionPayload } from "../../apps/web/src/api";
+import type { SessionPayload } from "../../apps/web/src/lib/api";
 
 test("recovers the workspace and keeps archive available during a Codex account outage", async ({ page }) => {
   const project: Project = {

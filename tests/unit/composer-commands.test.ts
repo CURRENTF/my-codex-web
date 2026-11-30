@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commandArgumentSuggestions, composerTrigger, isCompletedSkillTrigger, isSupportedSlashCommand, parseSlashCommand, referencedSkillNames, slashArgumentTrigger, slashCommands } from "../../apps/web/src/composer-commands";
+import { commandArgumentSuggestions, composerTrigger, isCompletedSkillTrigger, isSupportedSlashCommand, parseSlashCommand, referencedSkillNames, slashArgumentTrigger, slashCommands } from "../../apps/web/src/features/composer/composer-commands";
 
 const skills = [
   { name: "design-taste-frontend", description: "Frontend", path: "/skills/design/SKILL.md", scope: "user" },

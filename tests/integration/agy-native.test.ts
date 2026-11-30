@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
-import { AgyAdapter } from "../../apps/server/src/agy-adapter.js";
+import { AgyAdapter } from "../../apps/server/src/backends/agy-adapter.js";
 
 it.skipIf(process.env.RUN_AGY_INTEGRATION !== "1")("native agy edits a file, restores context across adapter recreation, and confirms interrupt", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "web-agy-native-"));

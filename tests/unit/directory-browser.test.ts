@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { DirectoryBrowserError, listDirectories } from "../../apps/server/src/directory-browser";
+import { DirectoryBrowserError, listDirectories } from "../../apps/server/src/services/directory-browser";
 
 const temporaryRoots: string[] = [];
 

@@ -2,10 +2,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it } from "vitest";
 import { projectAdapterEvent, projectThreadItem, projectTurn } from "@codex-web/codex-adapter";
-import { appendQuestionReply, pendingAsyncQuestionItems, questionReplyText } from "../../apps/web/src/async-question-reply";
+import { appendQuestionReply, pendingAsyncQuestionItems, questionReplyText } from "../../apps/web/src/features/session/async-question-reply";
 import { Timeline } from "../../apps/web/src/components/Timeline";
 import { AsyncQuestionDock } from "../../apps/web/src/components/AsyncQuestionDock";
-import { useAppStore } from "../../apps/web/src/store";
+import { useAppStore } from "../../apps/web/src/state/store";
 
 // Public thread/read shape observed on Codex 0.153.4; no pending RPC request.
 const item = {

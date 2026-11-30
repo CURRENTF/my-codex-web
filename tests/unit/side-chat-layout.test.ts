@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resizedSideChatWidth } from "../../apps/web/src/side-chat-layout.js";
+import { resizedSideChatWidth } from "../../apps/web/src/features/session/side-chat-layout.js";
 
 describe("Side Chat layout", () => {
   it("resizes against the available Workspace width", () => {

@@ -2,8 +2,8 @@ import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEven
 import { useQuery } from "@tanstack/react-query";
 import { CaretDown, Cpu, DotsSixVertical, X } from "@phosphor-icons/react";
 import type { MachineMetrics } from "@codex-web/shared-types";
-import { api } from "../api";
-import { useMachineMonitorPreferences } from "../machine-monitor-preferences";
+import { api } from "../lib/api";
+import { useMachineMonitorPreferences } from "../features/system/machine-monitor-preferences";
 
 const percent = (value: number | null | undefined) => value == null ? "—" : `${Math.round(value)}%`;
 const gib = (value: number) => (value / 1024).toFixed(1);

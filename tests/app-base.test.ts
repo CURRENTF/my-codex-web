@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appBasePath, appStorageKey, appUrl } from "../apps/web/src/app-base";
+import { appBasePath, appStorageKey, appUrl } from "../apps/web/src/lib/app-base";
 
 afterEach(() => vi.unstubAllGlobals());
 function base(href: string | null) {

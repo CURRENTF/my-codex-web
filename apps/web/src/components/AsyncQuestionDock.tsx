@@ -1,8 +1,8 @@
 import { useEffect, useId, useState } from "react";
 import { CaretDown, CaretUp, ChatCircleText } from "@phosphor-icons/react";
 import type { SessionTurn } from "@codex-web/shared-types";
-import { pendingAsyncQuestionItems } from "../async-question-reply";
-import { useAppStore } from "../store";
+import { pendingAsyncQuestionItems } from "../features/session/async-question-reply";
+import { useAppStore } from "../state/store";
 import { AsyncQuestionCard } from "./AsyncQuestionCard";
 
 export function AsyncQuestionDock({ threadId, turns, onReplyAdded }: { threadId: string; turns: SessionTurn[]; onReplyAdded?(): void }) {

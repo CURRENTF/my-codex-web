@@ -3,7 +3,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { Alarm, X } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { PromptSchedule as Schedule } from "@codex-web/shared-types";
-import { api } from "../api";
+import { api } from "../lib/api";
 
 export function PromptSchedule({ threadId }: { threadId: string }) {
   const [open, setOpen] = useState(false);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shouldRestoreComposerFocus } from "../../apps/web/src/composer-focus.js";
+import { shouldRestoreComposerFocus } from "../../apps/web/src/features/composer/composer-focus.js";
 
 const base = {
   hasActiveElement: true,

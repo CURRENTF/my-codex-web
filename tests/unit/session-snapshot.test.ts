@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Thread } from "@codex-web/codex-schema/v2/Thread";
-import { mergeSessionSnapshot } from "../../apps/server/src/session-service.js";
+import { mergeSessionSnapshot } from "../../apps/server/src/services/session-service.js";
 
 function thread(turns: Thread["turns"]): Thread {
   return {

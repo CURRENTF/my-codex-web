@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { browserNotificationControlState, persistTurnCompletionNotificationsEnabled, readTurnCompletionNotificationsEnabled, shouldNotifyTurnCompletion, turnCompletionNotificationCopy } from "../../apps/web/src/browser-notifications";
+import { browserNotificationControlState, persistTurnCompletionNotificationsEnabled, readTurnCompletionNotificationsEnabled, shouldNotifyTurnCompletion, turnCompletionNotificationCopy } from "../../apps/web/src/lib/browser-notifications";
 
 const turn = {
   threadId: "thread-1",

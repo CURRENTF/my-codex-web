@@ -22,7 +22,7 @@ describe("queued submission persistence", () => {
   it("starts with empty queue state when browser storage is unavailable", async () => {
     vi.stubGlobal("window", { localStorage: new ThrowingStorage() });
 
-    const { useAppStore } = await import("../../apps/web/src/store");
+    const { useAppStore } = await import("../../apps/web/src/state/store");
 
     expect(useAppStore.getState().queuedSubmissions).toEqual({});
     expect(useAppStore.getState().queuedEffectiveSettings).toEqual({});
@@ -42,7 +42,7 @@ describe("queued submission persistence", () => {
     }));
     vi.stubGlobal("window", { localStorage });
 
-    const { useAppStore } = await import("../../apps/web/src/store");
+    const { useAppStore } = await import("../../apps/web/src/state/store");
 
     expect(useAppStore.getState().queuedSubmissions["thread-1"]?.map((submission) => [submission.kind, submission.clientRequestId])).toEqual([
       ["message", "message-1"],
@@ -55,7 +55,7 @@ describe("queued submission persistence", () => {
     const localStorage = new MemoryStorage();
     localStorage.setItem("codex-web:queued-slash-commands:v1", "{}");
     vi.stubGlobal("window", { localStorage });
-    const { useAppStore } = await import("../../apps/web/src/store");
+    const { useAppStore } = await import("../../apps/web/src/state/store");
 
     useAppStore.getState().enqueueSubmission("thread-1", { kind: "command", raw: "/status", clientRequestId: "one", createdAt: 1 });
     useAppStore.getState().enqueueSubmission("thread-1", { kind: "command", raw: "/compact", clientRequestId: "two", createdAt: 2 });
@@ -82,7 +82,7 @@ describe("queued submission persistence", () => {
     }));
     vi.stubGlobal("window", { localStorage });
 
-    const { useAppStore } = await import("../../apps/web/src/store");
+    const { useAppStore } = await import("../../apps/web/src/state/store");
 
     expect(useAppStore.getState().queuedEffectiveSettings).toEqual({
       "parent-thread": { model: "gpt-next", reasoning: "high", serviceTier: null, accessMode: "readOnly" },

@@ -2,7 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { streamLocalFile, type AttachmentStore } from "../attachment-store.js";
+import { streamLocalFile, type AttachmentStore } from "../persistence/attachment-store.js";
 
 export function registerAttachmentRoutes(app: FastifyInstance, { attachments }: {
   attachments: AttachmentStore;

@@ -2,8 +2,8 @@ import { useState } from "react";
 import { ChatCircleText, ShieldWarning } from "@phosphor-icons/react";
 import { useMutation } from "@tanstack/react-query";
 import type { PendingRequestSummary } from "@codex-web/shared-types";
-import { api, newClientRequestId } from "../api";
-import { useAppStore } from "../store";
+import { api, newClientRequestId } from "../lib/api";
+import { useAppStore } from "../state/store";
 import { SettingsSelect } from "./SettingsSelect";
 
 export function PendingBanner({ threadId }: { threadId: string }) {

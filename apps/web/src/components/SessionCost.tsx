@@ -3,9 +3,9 @@ import { useQuery } from "@tanstack/react-query";
 import * as Popover from "@radix-ui/react-popover";
 import { CurrencyDollar, X } from "@phosphor-icons/react";
 import type { SessionCost as SessionCostData } from "@codex-web/shared-types";
-import { api } from "../api";
-import { useSessionCostPreferences } from "../session-cost-preferences";
-import { formatSessionCostUsd, sessionCostLabel } from "../session-cost-presentation";
+import { api } from "../lib/api";
+import { useSessionCostPreferences } from "../features/session/session-cost-preferences";
+import { formatSessionCostUsd, sessionCostLabel } from "../features/session/session-cost-presentation";
 
 export function SessionCostSetting() {
   const { enabled, setEnabled } = useSessionCostPreferences();

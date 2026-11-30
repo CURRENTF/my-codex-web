@@ -3,7 +3,7 @@ import {
   UPDATE_RESULT_INDICATOR_MS,
   isUpdateResultState,
   shouldShowUpdateResultIndicator,
-} from "../../apps/web/src/self-update-presentation";
+} from "../../apps/web/src/features/system/self-update-presentation";
 
 describe("self update result presentation", () => {
   const now = 2_000_000_000_000;

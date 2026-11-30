@@ -1,4 +1,4 @@
-import { appUrl } from "../app-base";
+import { appUrl } from "../lib/app-base";
 export function HtmlPreview({ content }: { content: string }) {
   // The first base prevents relative URLs from resolving against the app/API.
   // Parse user HTML only inside the sandbox, never in the parent document.

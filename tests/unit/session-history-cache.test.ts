@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { SessionPayload } from "../../apps/web/src/api";
-import { sessionSyncResponse } from "../../apps/server/src/session-sync.js";
+import type { SessionPayload } from "../../apps/web/src/lib/api";
+import { sessionSyncResponse } from "../../apps/server/src/services/session-sync.js";
 
 const payload = (id: string, text = "cached"): SessionPayload => ({
   thread: { id, turns: [{ id: "turn-1", status: "completed", items: [{ id: "item-1", type: "agentMessage", text }] }] },
@@ -11,18 +11,18 @@ const payload = (id: string, text = "cached"): SessionPayload => ({
 beforeEach(() => vi.resetModules());
 describe("persistent session history", () => {
   it("restores from IndexedDB after memory is discarded and deletes archived history", async () => {
-    let cache = await import("../../apps/web/src/session-history-cache");
+    let cache = await import("../../apps/web/src/features/session/session-history-cache");
     const data = payload("persist");
     const { sync } = sessionSyncResponse(data);
     await cache.writeSessionHistory("persist", data, sync);
     vi.resetModules();
-    cache = await import("../../apps/web/src/session-history-cache");
+    cache = await import("../../apps/web/src/features/session/session-history-cache");
     expect((await cache.readSessionHistory("persist"))?.payload).toEqual(data);
     await cache.removeSessionHistory("persist");
     expect(await cache.readSessionHistory("persist")).toBeUndefined();
   });
   it("reconstructs matching prefixes and replaces mismatched history", async () => {
-    const cache = await import("../../apps/web/src/session-history-cache");
+    const cache = await import("../../apps/web/src/features/session/session-history-cache");
     const data = payload("merge");
     const first = sessionSyncResponse(data);
     await cache.writeSessionHistory("merge", data, first.sync);
@@ -34,13 +34,13 @@ describe("persistent session history", () => {
     expect(cache.reconstructSession(sessionSyncResponse(changed, first.sync.prefixCount, first.sync.prefixHash), cached)).toEqual(changed);
   });
   it("bounds disk entries and expires old history", async () => {
-    const cache = await import("../../apps/web/src/session-history-cache");
+    const cache = await import("../../apps/web/src/features/session/session-history-cache");
     for (let index = 0; index < 22; index++) {
       const data = payload(`limit-${index}`);
       await cache.writeSessionHistory(data.thread.id, data, sessionSyncResponse(data).sync);
     }
     vi.resetModules();
-    const fresh = await import("../../apps/web/src/session-history-cache");
+    const fresh = await import("../../apps/web/src/features/session/session-history-cache");
     expect(await fresh.readSessionHistory("limit-0")).toBeUndefined();
     expect(await fresh.readSessionHistory("limit-21")).toBeDefined();
     const now = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 8 * 24 * 60 * 60 * 1000);

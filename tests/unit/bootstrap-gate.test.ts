@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bootstrapGate } from "../../apps/web/src/bootstrap-gate";
+import { bootstrapGate } from "../../apps/web/src/lib/bootstrap-gate";
 
 describe("bootstrap gate", () => {
   it("shows disconnection before interpreting missing account state as logged out", () => {

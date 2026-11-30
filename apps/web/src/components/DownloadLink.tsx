@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type ReactNode } from "react";
-import { downloadFile } from "../file-download";
+import { downloadFile } from "../lib/file-download";
 
 export function DownloadLink({ href, className, title, "aria-label": ariaLabel, onError, children }: {
   href: string;

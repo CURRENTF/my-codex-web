@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import type { SessionService } from "../session-service.js";
+import type { SessionService } from "../services/session-service.js";
 import type { RunMutationOnce } from "./context.js";
 import { idSchema, requestIdSchema } from "./schemas.js";
 

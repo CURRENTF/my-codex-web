@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { RuntimeState, SessionTurn } from "@codex-web/shared-types";
-import { api, endpoints } from "../api";
-import { parseSlashCommand } from "../composer-commands";
-import { refreshProjectAvailabilityAfterError } from "../project-refresh";
-import { advanceQueuedTurnBarrier, isQueuedTimelineSettled } from "../queued-turn-barrier";
-import { useAppStore, type QueuedMessageSettings, type QueuedSubmission } from "../store";
+import { api, endpoints } from "../lib/api";
+import { parseSlashCommand } from "../features/composer/composer-commands";
+import { refreshProjectAvailabilityAfterError } from "../lib/project-refresh";
+import { advanceQueuedTurnBarrier, isQueuedTimelineSettled } from "../features/composer/queued-turn-barrier";
+import { useAppStore, type QueuedMessageSettings, type QueuedSubmission } from "../state/store";
 
 export type Feedback = { tone: "success" | "error" | "info"; text: string };
 export type SlashCommandExecutionResult = { turnId?: string; queuedSettings?: QueuedMessageSettings };

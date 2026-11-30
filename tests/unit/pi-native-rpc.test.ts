@@ -4,8 +4,8 @@ import { findPackageJSON } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, it, vi } from "vitest";
-import { PiAdapter } from "../../apps/server/src/pi-adapter.js";
-import { ThreadRuntimeRegistry } from "../../apps/server/src/runtime-registry.js";
+import { PiAdapter } from "../../apps/server/src/backends/pi-adapter.js";
+import { ThreadRuntimeRegistry } from "../../apps/server/src/services/runtime-registry.js";
 import type { AdapterEvent } from "@codex-web/codex-adapter";
 
 // Real installed Pi, with an isolated agent directory and a local deterministic provider.

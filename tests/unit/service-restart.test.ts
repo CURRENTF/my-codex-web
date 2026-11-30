@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ServiceRestartManager } from "../../apps/server/src/service-restart";
+import { ServiceRestartManager } from "../../apps/server/src/services/service-restart";
 
 afterEach(() => { vi.useRealTimers(); });
 

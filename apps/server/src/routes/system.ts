@@ -1,10 +1,10 @@
 import type { FastifyInstance } from "fastify";
 import { BACKEND_IDS } from "@codex-web/shared-types";
 import { z } from "zod";
-import type { BackendRouter } from "../agent-backend.js";
-import type { MachineMetricsSampler } from "../machine-metrics.js";
-import { ServiceRestartConflictError, type ServiceRestartManager } from "../service-restart.js";
-import type { SelfUpdateManager } from "../self-update.js";
+import type { BackendRouter } from "../backends/agent-backend.js";
+import type { MachineMetricsSampler } from "../services/machine-metrics.js";
+import { ServiceRestartConflictError, type ServiceRestartManager } from "../services/service-restart.js";
+import type { SelfUpdateManager } from "../services/self-update.js";
 import type { RunMutationOnce } from "./context.js";
 import { requestIdSchema } from "./schemas.js";
 

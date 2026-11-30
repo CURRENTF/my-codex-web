@@ -1,11 +1,11 @@
 import "fake-indexeddb/auto";
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import * as apiModule from "../../apps/web/src/api";
-import type { SessionPayload } from "../../apps/web/src/api";
-import { sessionSyncResponse } from "../../apps/server/src/session-sync.js";
-import { writeSessionHistory } from "../../apps/web/src/session-history-cache";
-import { fetchMergedSession } from "../../apps/web/src/session-query";
+import * as apiModule from "../../apps/web/src/lib/api";
+import type { SessionPayload } from "../../apps/web/src/lib/api";
+import { sessionSyncResponse } from "../../apps/server/src/services/session-sync.js";
+import { writeSessionHistory } from "../../apps/web/src/features/session/session-history-cache";
+import { fetchMergedSession } from "../../apps/web/src/features/session/session-query";
 
 const turn = (id: string, text = id) => ({ id, status: "completed" as const, items: [{ id: `item-${id}`, type: "agentMessage" as const, text }] });
 const payload = (id: string, turns = [turn("a")]) => ({ thread: { id, turns }, goal: null } as SessionPayload);

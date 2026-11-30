@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { WarningCircle } from "@phosphor-icons/react";
-import { renderMermaid } from "../mermaid-renderer";
+import { renderMermaid } from "../lib/mermaid-renderer";
 
 interface DiagramResult {
   source: string;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advanceQueuedTurnBarrier, isQueuedTimelineSettled, type QueuedTurnBarrier } from "../../apps/web/src/queued-turn-barrier";
+import { advanceQueuedTurnBarrier, isQueuedTimelineSettled, type QueuedTurnBarrier } from "../../apps/web/src/features/composer/queued-turn-barrier";
 
 const barrier: QueuedTurnBarrier = { clientRequestId: "request-1", previousLatestTurnId: "turn-previous" };
 

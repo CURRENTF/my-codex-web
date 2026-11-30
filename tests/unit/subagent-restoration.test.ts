@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ListedSubagent } from "@codex-web/codex-adapter";
-import { restoreSubagentSnapshot } from "../../apps/server/src/subagent-restoration";
+import { restoreSubagentSnapshot } from "../../apps/server/src/services/subagent-restoration";
 
 function subagent(threadId: string): ListedSubagent {
   return {

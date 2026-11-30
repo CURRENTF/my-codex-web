@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { UploadedAttachment } from "@codex-web/shared-types";
-import { endpoints } from "../../apps/web/src/api";
-import { useAttachmentDrafts } from "../../apps/web/src/attachment-drafts";
+import { endpoints } from "../../apps/web/src/lib/api";
+import { useAttachmentDrafts } from "../../apps/web/src/features/composer/attachment-drafts";
 
-vi.mock("../../apps/web/src/api", () => ({ endpoints: { uploadAttachment: vi.fn() } }));
+vi.mock("../../apps/web/src/lib/api", () => ({ endpoints: { uploadAttachment: vi.fn() } }));
 function deferred() {
   let resolve!: (value: UploadedAttachment) => void;
   let reject!: (error: Error) => void;

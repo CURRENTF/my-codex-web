@@ -2,9 +2,9 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Repositories } from "../../apps/server/src/database";
-import { EventGateway } from "../../apps/server/src/event-gateway";
-import { ThreadRuntimeRegistry } from "../../apps/server/src/runtime-registry";
+import { Repositories } from "../../apps/server/src/persistence/database";
+import { EventGateway } from "../../apps/server/src/infra/event-gateway";
+import { ThreadRuntimeRegistry } from "../../apps/server/src/services/runtime-registry";
 import { projectAdapterEvent, projectPendingRequest } from "@codex-web/codex-adapter";
 
 const cleanups: Array<() => void> = [];

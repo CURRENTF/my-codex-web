@@ -1,11 +1,11 @@
 import type { FastifyInstance } from "fastify";
 import { BACKEND_IDS, type ReviewTarget } from "@codex-web/shared-types";
 import { z } from "zod";
-import type { Repositories } from "../database.js";
-import type { PromptScheduler } from "../prompt-scheduler.js";
-import type { ThreadRuntimeRegistry } from "../runtime-registry.js";
-import type { SessionService } from "../session-service.js";
-import { sessionSyncResponse } from "../session-sync.js";
+import type { Repositories } from "../persistence/database.js";
+import type { PromptScheduler } from "../services/prompt-scheduler.js";
+import type { ThreadRuntimeRegistry } from "../services/runtime-registry.js";
+import type { SessionService } from "../services/session-service.js";
+import { sessionSyncResponse } from "../services/session-sync.js";
 import type { RunMutationOnce } from "./context.js";
 import { attachmentIdsSchema, idSchema, requestIdSchema, reviewTargetSchema, settingsSchema, skillNamesSchema } from "./schemas.js";
 

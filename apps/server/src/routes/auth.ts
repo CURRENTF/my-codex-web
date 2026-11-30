@@ -1,14 +1,14 @@
 import type { FastifyInstance } from "fastify";
 import type { FastifyReply } from "fastify";
 import { z } from "zod";
-import type { BackendRouter } from "../agent-backend.js";
-import { config } from "../config.js";
-import type { AppServerConnectionState } from "../connection-recovery.js";
-import type { Repositories } from "../database.js";
-import type { EventGateway } from "../event-gateway.js";
-import { verifyPassword, type LoginAttemptLimiter } from "../password-auth.js";
-import type { ThreadRuntimeRegistry } from "../runtime-registry.js";
-import type { SessionService } from "../session-service.js";
+import type { BackendRouter } from "../backends/agent-backend.js";
+import { config } from "../infra/config.js";
+import type { AppServerConnectionState } from "../infra/connection-recovery.js";
+import type { Repositories } from "../persistence/database.js";
+import type { EventGateway } from "../infra/event-gateway.js";
+import { verifyPassword, type LoginAttemptLimiter } from "../infra/password-auth.js";
+import type { ThreadRuntimeRegistry } from "../services/runtime-registry.js";
+import type { SessionService } from "../services/session-service.js";
 
 export function registerAuthRoutes(app: FastifyInstance, { passwordRequired, loginLimiter, hasSession, setSessionCookie, getConnectionState, adapter, events, runtimes, repositories, sessions, csrfToken }: {
   passwordRequired: boolean;

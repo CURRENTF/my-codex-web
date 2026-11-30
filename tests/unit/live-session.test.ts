@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { UiEvent, UiEventPayloads } from "@codex-web/shared-types";
-import type { SessionPayload } from "../../apps/web/src/api";
-import { applySessionEvent, mergeSessionSnapshot } from "../../apps/web/src/live-session";
+import type { SessionPayload } from "../../apps/web/src/lib/api";
+import { applySessionEvent, mergeSessionSnapshot } from "../../apps/web/src/features/session/live-session";
 
 function event<Type extends keyof UiEventPayloads>(type: Type, payload: UiEventPayloads[NoInfer<Type>]): UiEvent {
   return { seq: 1, type, threadId: "thread-1", emittedAt: Date.now(), payload } as UiEvent;

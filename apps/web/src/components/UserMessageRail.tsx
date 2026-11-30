@@ -1,8 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { SessionSummary } from "@codex-web/shared-types";
-import type { CodexTurn } from "../api";
-import { forkPositionLabel, messageRailBranches } from "../fork-tree";
-import { DEFAULT_USER_MESSAGE_TICKS, USER_MESSAGE_TICK_SPACING, userMessageIndexAtProgress, userMessageIndexAtReadingLine, userMessageTickCapacity, visibleUserMessageIndices, type UserMessageTarget } from "../user-message-navigation";
+import type { CodexTurn } from "../lib/api";
+import { forkPositionLabel, messageRailBranches } from "../features/session/fork-tree";
+import { DEFAULT_USER_MESSAGE_TICKS, USER_MESSAGE_TICK_SPACING, userMessageIndexAtProgress, userMessageIndexAtReadingLine, userMessageTickCapacity, visibleUserMessageIndices, type UserMessageTarget } from "../features/session/user-message-navigation";
 
 const EMPTY_SESSIONS: SessionSummary[] = [];
 

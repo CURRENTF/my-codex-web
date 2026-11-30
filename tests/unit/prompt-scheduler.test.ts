@@ -2,10 +2,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Repositories } from "../../apps/server/src/database";
-import { PromptScheduler } from "../../apps/server/src/prompt-scheduler";
+import { Repositories } from "../../apps/server/src/persistence/database";
+import { PromptScheduler } from "../../apps/server/src/services/prompt-scheduler";
 import { JsonRpcError } from "@codex-web/codex-adapter";
-import { ActiveTurnConflictError, type SessionService } from "../../apps/server/src/session-service";
+import { ActiveTurnConflictError, type SessionService } from "../../apps/server/src/services/session-service";
 import type { SessionTurn } from "@codex-web/shared-types";
 
 describe("server prompt scheduler", () => {

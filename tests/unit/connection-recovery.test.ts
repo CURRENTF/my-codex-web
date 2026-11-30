@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ConnectionRecovery } from "../../apps/server/src/connection-recovery";
+import { ConnectionRecovery } from "../../apps/server/src/infra/connection-recovery";
 
 afterEach(() => vi.useRealTimers());
 

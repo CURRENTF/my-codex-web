@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hashPassword, LoginAttemptLimiter, verifyPassword } from "../../apps/server/src/password-auth";
+import { hashPassword, LoginAttemptLimiter, verifyPassword } from "../../apps/server/src/infra/password-auth";
 
 describe("Web UI password authentication", () => {
   it("stores a salted scrypt hash and verifies without exposing the password", () => {

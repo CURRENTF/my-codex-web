@@ -1,8 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import path from "node:path";
 import { z } from "zod";
-import type { CodeViewFiles } from "../code-view.js";
-import { htmlPreviewShell } from "../html-preview.js";
+import type { CodeViewFiles } from "../services/code-view.js";
+import { htmlPreviewShell } from "../services/html-preview.js";
 
 export function registerCodeViewRoutes(app: FastifyInstance, { codeFiles }: {
   codeFiles: CodeViewFiles;

@@ -3,9 +3,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { projectAdapterEvent } from "@codex-web/codex-adapter";
-import { SessionService } from "../../apps/server/src/session-service";
-import { Repositories } from "../../apps/server/src/database";
-import { chooseSessionCost, estimateTokenCost, recordTokenUsage } from "../../apps/server/src/token-cost";
+import { SessionService } from "../../apps/server/src/services/session-service";
+import { Repositories } from "../../apps/server/src/persistence/database";
+import { chooseSessionCost, estimateTokenCost, recordTokenUsage } from "../../apps/server/src/services/token-cost";
 
 const totals = (inputTokens = 1_000_000, cachedInputTokens = 400_000, outputTokens = 100_000) => ({ inputTokens, cachedInputTokens, cacheWriteInputTokens: 0, outputTokens });
 const ledger = () => recordTokenUsage(null, totals(), "gpt-6-astra", null);

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { useAppStore } from "../../apps/web/src/store";
+import { useAppStore } from "../../apps/web/src/state/store";
 
 beforeEach(() => useAppStore.setState({
   connectionState: "connecting",

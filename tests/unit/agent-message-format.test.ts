@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeLooseDisplayMath, parseAgentMessage, parseInlineMessageLinks } from "../../apps/web/src/agent-message-format";
+import { normalizeLooseDisplayMath, parseAgentMessage, parseInlineMessageLinks } from "../../apps/web/src/features/session/agent-message-format";
 
 describe("Agent message Codex directives", () => {
   it("parses code comments with quoted text and numeric metadata", () => {

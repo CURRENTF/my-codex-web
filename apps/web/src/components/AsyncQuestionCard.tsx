@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { ArrowDown } from "@phosphor-icons/react";
 import type { AsyncUserInputQuestion } from "@codex-web/shared-types";
-import { appendQuestionReply, questionReplyText } from "../async-question-reply";
-import { useAppStore } from "../store";
+import { appendQuestionReply, questionReplyText } from "../features/session/async-question-reply";
+import { useAppStore } from "../state/store";
 
 export function AsyncQuestionCard({ threadId, itemId, questions, onReplyAdded }: { threadId: string; itemId: string; questions: AsyncUserInputQuestion[]; onReplyAdded?(): void }) {
   const [answers, setAnswers] = useState(() => questions.map((question) => question.options?.[0] ?? ""));

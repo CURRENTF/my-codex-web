@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { JsonRpcError } from "../../packages/codex-adapter/src/json-rpc-transport";
-import { safeErrorForLog } from "../../apps/server/src/safe-error";
+import { safeErrorForLog } from "../../apps/server/src/infra/safe-error";
 
 describe("safe error logging", () => {
   it("keeps only a safe name and scalar code from JSON-RPC failures", () => {

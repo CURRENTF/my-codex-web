@@ -9,7 +9,7 @@ const image: UploadedAttachment = {
 let values: Map<string, string>;
 async function reload() {
   vi.resetModules();
-  return (await import("../../apps/web/src/attachment-drafts")).useAttachmentDrafts;
+  return (await import("../../apps/web/src/features/composer/attachment-drafts")).useAttachmentDrafts;
 }
 
 beforeEach(() => {
