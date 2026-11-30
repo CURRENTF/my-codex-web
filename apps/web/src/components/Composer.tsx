@@ -1,25 +1,26 @@
-import { appUrl } from "../app-base";
 import { sessionBackend, backendCapabilities } from "@codex-web/shared-types";
 import { useBackendCatalog } from "../backend-catalog";
 import { PromptSchedule } from "./PromptSchedule";
 import { composerWordCount, useComposerPreferences } from "../composer-preferences";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, ClockCounterClockwise, Command, Cube, File as FileIcon, Lightning, Paperclip, SpinnerGap, Square, WarningCircle, X } from "@phosphor-icons/react";
+import { ArrowUp, ClockCounterClockwise, Command, Cube, Lightning, Paperclip, SpinnerGap, Square, WarningCircle, X } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AccessMode, ContextUsage, Goal, ModelOption, Project, RuntimeState, SessionSettings, SessionTurn, SkillOption, UploadedAttachment } from "@codex-web/shared-types";
+import type { AccessMode, ContextUsage, Goal, ModelOption, Project, RuntimeState, SessionSettings, SessionTurn, UploadedAttachment } from "@codex-web/shared-types";
 import { ApiError, api, endpoints, newClientRequestId } from "../api";
 import { emptyAttachmentDraft, MAX_ATTACHMENTS, useAttachmentDrafts } from "../attachment-drafts";
-import { commandArgumentSuggestions, composerTrigger, isCompletedSkillTrigger, isSupportedSlashCommand, parseSlashCommand, referencedSkillNames, slashArgumentTrigger, slashCommands, type CompletedSkillMention, type SlashCommandName } from "../composer-commands";
+import { isSupportedSlashCommand, parseSlashCommand, referencedSkillNames, type SlashCommandName } from "../composer-commands";
 import { expectedSteerTurnId, isTurnFinishedConflict } from "../composer-intent";
 import { resizeComposerTextarea } from "../composer-textarea";
 import { refreshProjectAvailabilityAfterError } from "../project-refresh";
-import { advanceQueuedTurnBarrier, isQueuedTimelineSettled, type QueuedTurnBarrier } from "../queued-turn-barrier";
 import { fastServiceTierForModel, serviceTierForModel } from "../service-tier";
 import { useAppStore, type QueuedMessageSettings, type QueuedSubmission } from "../store";
 import { createPortal } from "react-dom";
 import { ErrorNotice } from "./ErrorNotice";
 import { SettingsSelect } from "./SettingsSelect";
 import { AccessModeSelect } from "./AccessModeSelect";
+import { ComposerAttachmentList } from "./ComposerAttachmentList";
+import { useComposerMenu } from "./useComposerMenu";
+import { useQueuedSubmissions, type Feedback, type SlashCommandExecutionResult } from "./useQueuedSubmissions";
 
 function requestId(): string { return crypto.randomUUID(); }
 function apiErrorCode(error: unknown): unknown {
@@ -28,18 +29,7 @@ function apiErrorCode(error: unknown): unknown {
     : undefined;
 }
 
-type Feedback = { tone: "success" | "error" | "info"; text: string };
-type MenuOption = { key: string; value: string; label: string; description?: string; meta?: string };
-type MenuState = { kind: "command" | "skill" | "argument"; options: MenuOption[]; title: string; hint: string };
 type DeliveryMode = "steer" | "queue";
-type SlashCommandExecutionResult = { turnId?: string; queuedSettings?: QueuedMessageSettings };
-
-function formatAttachmentSize(bytes: number): string {
-  if (bytes < 1_024) return `${bytes} B`;
-  if (bytes < 1_024 * 1_024) return `${Math.ceil(bytes / 1_024)} KiB`;
-  return `${(bytes / 1_024 / 1_024).toFixed(1)} MiB`;
-}
-
 function preferredReasoningForModel(model: ModelOption | undefined): string {
   return model?.supportedReasoning.find((item) => item.effort === "high")?.effort ?? model?.defaultReasoning ?? "";
 }
@@ -79,7 +69,7 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
   const capabilities = backendCapabilities(backend);
   const { codexFeatures, steer: supportsSteer } = capabilities;
   const supportsCommand = (name: string) => (capabilities.compact || name !== "compact") && (codexFeatures || !["goal", "review", "fork", "side", "permissions", "skills"].includes(name));
-  const queryClient = useQueryClient(); const textarea = useRef<HTMLTextAreaElement>(null); const fileInput = useRef<HTMLInputElement>(null); const suggestionList = useRef<HTMLDivElement>(null);
+  const queryClient = useQueryClient(); const textarea = useRef<HTMLTextAreaElement>(null); const fileInput = useRef<HTMLInputElement>(null);
   const bindTextarea = useCallback((element: HTMLTextAreaElement | null) => { textarea.current = element; onTextareaReady?.(element); }, [onTextareaReady]);
   const steerDraftTurnId = useRef<string | null>(null);
   const submittedAttachmentIds = useRef<string[]>([]);
@@ -90,16 +80,7 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
   const markSubmissionUncertain = useAppStore((state) => state.markSubmissionUncertain);
   const markSubmissionRetryReady = useAppStore((state) => state.markSubmissionRetryReady);
   const finishSubmission = useAppStore((state) => state.finishSubmission);
-  const storedQueuedSubmissions = useAppStore((state) => state.queuedSubmissions[threadId]);
   const queuedEffectiveSettings = useAppStore((state) => state.queuedEffectiveSettings[threadId]);
-  const queuedTurnBarrier = useAppStore((state) => state.queuedTurnBarriers[threadId] ?? null);
-  const queuedSubmissions = storedQueuedSubmissions ?? [];
-  const queuedSubmission = queuedSubmissions[0];
-  const queuedUserMessage = queuedSubmission?.kind === "message" ? queuedSubmission : undefined;
-  const enqueueSubmission = useAppStore((state) => state.enqueueSubmission);
-  const applyQueuedSettings = useAppStore((state) => state.applyQueuedSettings);
-  const setStoredQueuedTurnBarrier = useAppStore((state) => state.setQueuedTurnBarrier);
-  const removeQueuedSubmission = useAppStore((state) => state.removeQueuedSubmission);
   const initialModel = queuedEffectiveSettings?.model ?? initialSettings.model ?? (codexFeatures ? project.defaultModel : null) ?? models.find((item) => item.isDefault)?.model ?? models[0]?.model ?? "";
   const [model, setModel] = useState(initialModel);
   const selectedModel = useMemo(() => models.find((item) => item.model === model || item.id === model), [models, model]);
@@ -112,10 +93,8 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
   const longTextConfirmation = useComposerPreferences((state) => state.longTextConfirmation);
   const [confirmedDraft, setConfirmedDraft] = useState<string | null>(null);
   useEffect(() => { setConfirmedDraft(null); }, [draft, longTextConfirmation, threadId]);
-  const [feedback, setFeedback] = useState<Feedback | null>(null); const [cursor, setCursor] = useState(0);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>(supportsSteer ? "steer" : "queue");
-  const [menuIndex, setMenuIndex] = useState(0); const [dismissedMenuDraft, setDismissedMenuDraft] = useState<string | null>(null);
-  const [completedSkillMention, setCompletedSkillMention] = useState<CompletedSkillMention | null>(null);
   const attachmentDraft = useAttachmentDrafts((state) => state.drafts[threadId] ?? emptyAttachmentDraft);
   const { attachments, pending: pendingUploads, error: uploadError } = attachmentDraft;
   const uploadingCount = pendingUploads.length;
@@ -140,7 +119,7 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
     setServiceTier(nextServiceTier);
     setAccessMode(nextAccessMode);
     steerDraftTurnId.current = null;
-    setResolutionMessage(null); setFeedback(null); setDismissedMenuDraft(null); setCompletedSkillMention(null); setCursor(0); setDeliveryMode(supportsSteer ? "steer" : "queue"); setDraggingFiles(false); setQueuedCommandPendingId(null);
+    setResolutionMessage(null); setFeedback(null); resetMenu(); setDeliveryMode(supportsSteer ? "steer" : "queue"); setDraggingFiles(false); setQueuedCommandPendingId(null);
   }, [threadId, initialSettings.model, initialSettings.reasoning, initialSettings.serviceTier, initialSettings.accessMode, project.defaultModel, project.defaultReasoning, project.defaultAccessMode, codexFeatures]);
   useEffect(() => {
     if (model || !models.length) return;
@@ -187,42 +166,9 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
     };
   }, []);
 
-  const trigger = composerTrigger(draft, cursor);
-  const argumentTrigger = slashArgumentTrigger(draft);
-  const menu = useMemo<MenuState | null>(() => {
-    if (dismissedMenuDraft === draft) return null;
-    if (isCompletedSkillTrigger(draft, cursor, trigger, completedSkillMention)) return null;
-    if (argumentTrigger) {
-      const supplied = argumentTrigger.command === "model"
-        ? models.map((item) => ({ value: item.model, label: item.displayName }))
-        : argumentTrigger.command === "reasoning"
-          ? (selectedModel?.supportedReasoning ?? []).map((item) => ({ value: item.effort, label: item.effort }))
-          : [];
-      const options = commandArgumentSuggestions(argumentTrigger.command, argumentTrigger.query, supplied).map((option) => ({ key: `${argumentTrigger.command}:${option.value}`, value: option.value, label: option.label }));
-      return { kind: "argument", options, title: `/${argumentTrigger.command}`, hint: "Enter 选择 · Esc 关闭" };
-    }
-    if (trigger?.kind === "command") {
-      const query = trigger.query.toLocaleLowerCase();
-      const options = slashCommands.filter((command) => supportsCommand(command.name) && (!query || command.name.includes(query) || command.description.toLocaleLowerCase().includes(query))).map((command) => ({ key: command.name, value: command.name, label: `/${command.name}`, description: command.description, meta: command.usage }));
-      return { kind: "command", options, title: "Slash 命令", hint: running ? "Enter 补全 · Tab 将完整命令排到下一轮" : "Enter 补全 · Esc 关闭" };
-    }
-    if (trigger?.kind === "skill") {
-      const query = trigger.query.trim().toLocaleLowerCase();
-      const options = (skills.data ?? []).filter((skill) => !query || skill.name.toLocaleLowerCase().includes(query) || skill.description.toLocaleLowerCase().includes(query)).map((skill) => ({ key: skill.path, value: skill.name, label: `$${skill.name}`, description: skill.description, meta: skill.scope }));
-      return { kind: "skill", options, title: "Skills", hint: skills.isLoading ? "正在载入…" : "Enter 插入结构化 Skill 引用" };
-    }
-    return null;
-  }, [argumentTrigger, completedSkillMention, cursor, dismissedMenuDraft, draft, models, running, selectedModel?.supportedReasoning, skills.data, skills.isLoading, trigger]);
-  const menuKey = menu ? `${menu.kind}:${menu.options.map((option) => option.key).join("|")}` : "";
-  useEffect(() => setMenuIndex(0), [menuKey]);
-  useEffect(() => {
-    suggestionList.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
-  }, [menuIndex, menuKey]);
-
-  const updateDraft = useCallback((next: string, nextCursor = next.length, dismissMenu = false) => {
-    setDraft(threadId, next); setCursor(nextCursor); setDismissedMenuDraft(dismissMenu ? next : null);
-    window.requestAnimationFrame(() => { textarea.current?.focus(); textarea.current?.setSelectionRange(nextCursor, nextCursor); });
-  }, [setDraft, threadId]);
+  const {
+    menu, menuIndex, trigger, suggestionList, setCursor, resetMenu, setDismissedMenuDraft, updateDraft, selectMenuOption, handleMenuKeyDown,
+  } = useComposerMenu({ draft, threadId, setDraft, textarea, models, selectedModel, running, skills, supportsCommand });
 
   const uploadFiles = useCallback((files: readonly File[]) => {
     if (fileInput.current) fileInput.current.value = "";
@@ -235,7 +181,6 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
     catch (error) { setFeedback({ tone: "error", text: `删除附件失败：${error instanceof Error ? error.message : "未知错误"}` }); }
   }, [setAttachments]);
 
-  const attachmentIds = attachments.map((attachment) => attachment.id);
   const hasPayload = draft.trim().length > 0 || attachments.length > 0;
 
   const persistAccessMode = useMutation({ mutationFn: (next: AccessMode) => api(`/api/sessions/${threadId}/settings`, {
@@ -354,36 +299,13 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
     void refreshProjectAvailabilityAfterError(error, (queryKey) => queryClient.invalidateQueries({ queryKey }));
   } });
 
-  const sendQueuedMessage = useMutation({ mutationFn: async (message: Extract<QueuedSubmission, { kind: "message" }>) => {
-    beginSubmission(threadId, message.text, message.clientUserMessageId, message.attachments ?? []);
-    return api<{ turn: { id: string } }>(`/api/sessions/${threadId}/turns`, {
-      method: "POST",
-      body: JSON.stringify({
-        text: message.text,
-        skillNames: message.skillNames,
-        attachmentIds: (message.attachments ?? []).map((attachment) => attachment.id),
-        model: message.model,
-        reasoning: message.reasoning,
-        serviceTier: message.serviceTier,
-        accessMode: message.accessMode,
-        clientRequestId: message.clientRequestId,
-        clientUserMessageId: message.clientUserMessageId,
-      }),
-    });
-  }, onSuccess: (result: { turn: { id: string } }, message) => {
-    setStoredQueuedTurnBarrier(threadId, { clientRequestId: message.clientRequestId, previousLatestTurnId: latestTurnId, turnId: result.turn.id });
-    acceptSubmission(threadId); removeQueuedSubmission(threadId, message.clientRequestId, true); setFeedback(null);
-    void queryClient.invalidateQueries({ queryKey: ["sessions"] });
-  }, onError: (error, message) => {
-    if (apiErrorCode(error) === "operation_uncertain") {
-      markSubmissionUncertain(threadId);
-      setFeedback({ tone: "info", text: "排队需求的发送结果尚未确认；请先核实，系统不会自动重复发送。" });
-      return;
-    }
-    finishSubmission(threadId, false, true); enqueueSubmission(threadId, message);
-    setFeedback({ tone: "error", text: `排队需求发送失败：${error.message}` });
-    void refreshProjectAvailabilityAfterError(error, (queryKey) => queryClient.invalidateQueries({ queryKey }));
-  } });
+  const {
+    queuedUserMessage, queuedRows, sendingQueuedMessage, enqueueSubmission, waitForActiveTurn,
+    removeQueuedSubmission, cancelQueuedSubmission, retryQueuedSubmission,
+  } = useQueuedSubmissions({
+    threadId, runtimeState, activeTurnId, latestTurnId, latestTurnStatus, running, blocked,
+    queuedCommandPendingId, setQueuedCommandPendingId, executeSlashCommand, setFeedback, apiErrorCode,
+  });
 
   const resolveUncertainTurn = useMutation({
     mutationFn: () => api<{ status: "notApplied" | "alreadyResolved"; clientUserMessageId?: string; draft?: string; attachmentIds?: string[] }>(`/api/sessions/${threadId}/resolve-uncertain-turn`, { method: "POST", body: JSON.stringify({ clientRequestId: newClientRequestId() }) }),
@@ -415,49 +337,14 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
   });
   const interrupt = useMutation({ mutationFn: () => api(`/api/sessions/${threadId}/interrupt`, { method: "POST", body: JSON.stringify({ clientRequestId: newClientRequestId() }) }) });
 
-  const lastAttemptedQueuedId = useRef<string | null>(null);
-  useEffect(() => {
-    if (!queuedSubmission || !activeTurnId || queuedTurnBarrier) return;
-    setStoredQueuedTurnBarrier(threadId, { clientRequestId: queuedSubmission.clientRequestId, previousLatestTurnId: latestTurnId, turnId: activeTurnId });
-  }, [activeTurnId, latestTurnId, queuedSubmission, queuedTurnBarrier, setStoredQueuedTurnBarrier, threadId]);
-  useEffect(() => {
-    if (!queuedTurnBarrier) return;
-    const next = advanceQueuedTurnBarrier(queuedTurnBarrier, { runtimeState, activeTurnId, latestTurnId, latestTurnStatus });
-    if (next !== queuedTurnBarrier) setStoredQueuedTurnBarrier(threadId, next);
-  }, [activeTurnId, latestTurnId, latestTurnStatus, queuedTurnBarrier, runtimeState, setStoredQueuedTurnBarrier, threadId]);
-  const runQueuedSubmission = useCallback(async () => {
-    if (!queuedSubmission || running || blocked || pendingSubmission || queuedTurnBarrier || sendQueuedMessage.isPending || queuedCommandPendingId || lastAttemptedQueuedId.current === queuedSubmission.clientRequestId) return;
-    if (!isQueuedTimelineSettled(null, { latestTurnId, latestTurnStatus })) return;
-    lastAttemptedQueuedId.current = queuedSubmission.clientRequestId;
-    if (queuedSubmission.kind === "message") { sendQueuedMessage.mutate(queuedSubmission); return; }
-    setQueuedCommandPendingId(queuedSubmission.clientRequestId);
-    try {
-      const parsed = parseSlashCommand(queuedSubmission.raw);
-      const startsTurn = parsed?.name === "compact" || parsed?.name === "review";
-      const result = await executeSlashCommand(queuedSubmission.raw, queuedSubmission.clientRequestId);
-      if (result.queuedSettings) applyQueuedSettings(threadId, result.queuedSettings);
-      if (startsTurn) {
-        setStoredQueuedTurnBarrier(threadId, { clientRequestId: queuedSubmission.clientRequestId, previousLatestTurnId: latestTurnId, ...(result.turnId ? { turnId: result.turnId } : {}) });
-        void queryClient.invalidateQueries({ queryKey: ["session", threadId] });
-      }
-      removeQueuedSubmission(threadId, queuedSubmission.clientRequestId);
-    } catch (error) {
-      setFeedback({ tone: "error", text: error instanceof Error ? error.message : "排队命令执行失败。" });
-    } finally {
-      setQueuedCommandPendingId(null);
-    }
-  }, [applyQueuedSettings, blocked, executeSlashCommand, latestTurnId, latestTurnStatus, pendingSubmission, queryClient, queuedCommandPendingId, queuedSubmission, queuedTurnBarrier, removeQueuedSubmission, running, sendQueuedMessage, setStoredQueuedTurnBarrier, threadId]);
-  useEffect(() => { void runQueuedSubmission(); }, [runQueuedSubmission]);
-  useEffect(() => { if (!queuedSubmission) lastAttemptedQueuedId.current = null; }, [queuedSubmission]);
-
-  const queueCommand = useCallback((raw: string) => {
+  const queueCommand = (raw: string) => {
     const command: QueuedSubmission = { kind: "command", raw: raw.trim(), clientRequestId: newClientRequestId(), createdAt: Date.now() };
     steerDraftTurnId.current = null;
-    enqueueSubmission(threadId, command); updateDraft(""); setFeedback({ tone: "info", text: `${command.raw} 已加入队列第 ${queuedSubmissions.length + 1} 项。` });
-    if (activeTurnId && !queuedTurnBarrier) setStoredQueuedTurnBarrier(threadId, { clientRequestId: command.clientRequestId, previousLatestTurnId: latestTurnId, turnId: activeTurnId });
-  }, [activeTurnId, enqueueSubmission, latestTurnId, queuedSubmissions.length, queuedTurnBarrier, setStoredQueuedTurnBarrier, threadId, updateDraft]);
+    enqueueSubmission(threadId, command); updateDraft(""); setFeedback({ tone: "info", text: `${command.raw} 已加入队列第 ${queuedRows.length + 1} 项。` });
+    waitForActiveTurn(command);
+  };
 
-  const queueMessage = useCallback((raw: string) => {
+  const queueMessage = (raw: string) => {
     const text = raw.trim();
     const message: QueuedSubmission = {
       kind: "message",
@@ -473,9 +360,9 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
       createdAt: Date.now(),
     };
     steerDraftTurnId.current = null;
-    enqueueSubmission(threadId, message); updateDraft(""); setAttachments([]); setFeedback({ tone: "info", text: `需求已加入队列第 ${queuedSubmissions.length + 1} 项。` });
-    if (activeTurnId && !queuedTurnBarrier) setStoredQueuedTurnBarrier(threadId, { clientRequestId: message.clientRequestId, previousLatestTurnId: latestTurnId, turnId: activeTurnId });
-  }, [accessMode, activeTurnId, attachments, enqueueSubmission, latestTurnId, model, queuedSubmissions.length, queuedTurnBarrier, reasoning, serviceTier, setStoredQueuedTurnBarrier, skills.data, threadId, updateDraft]);
+    enqueueSubmission(threadId, message); updateDraft(""); setAttachments([]); setFeedback({ tone: "info", text: `需求已加入队列第 ${queuedRows.length + 1} 项。` });
+    waitForActiveTurn(message);
+  };
 
   const rememberSteerIntent = () => { if (deliveryMode === "steer" && running && activeTurnId) steerDraftTurnId.current ??= activeTurnId; };
   const submit = () => {
@@ -494,33 +381,12 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
     const expectedTurnId = expectedSteerTurnId(steerDraftTurnId.current, running, activeTurnId); send.mutate({ expectedTurnId });
   };
 
-  const selectMenuOption = (option: MenuOption) => {
-    if (menu?.kind === "command" && trigger?.kind === "command") {
-      if (option.value === "skills") { updateDraft("$", 1); return; }
-      const needsArgument = option.value === "goal" || option.value === "review" || option.value === "model" || option.value === "reasoning" || option.value === "permissions";
-      updateDraft(`/${option.value}${needsArgument ? " " : ""}`, undefined, !needsArgument);
-      return;
-    }
-    if (menu?.kind === "skill" && trigger?.kind === "skill") {
-      const mention = `$${option.value}`;
-      const next = `${draft.slice(0, trigger.start)}${mention} ${draft.slice(trigger.end)}`;
-      setCompletedSkillMention({ start: trigger.start, text: mention }); updateDraft(next, trigger.start + mention.length + 1, true); return;
-    }
-    if (menu?.kind === "argument" && argumentTrigger) {
-      const next = `${draft.slice(0, argumentTrigger.start)}${option.value}${draft.slice(argumentTrigger.end)}`; updateDraft(next, next.length, true);
-    }
-  };
-
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) { setConfirmedDraft(null); return; }
     if (event.key !== "Enter" || event.shiftKey) setConfirmedDraft(null);
     const parsed = parseSlashCommand(draft);
     if (event.key === "Tab" && running && !menu && parsed && isSupportedSlashCommand(parsed.name)) { event.preventDefault(); queueCommand(draft); return; }
-    if (menu) {
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setMenuIndex((index) => menu.options.length ? (index + (event.key === "ArrowDown" ? 1 : -1) + menu.options.length) % menu.options.length : 0); return; }
-      if ((event.key === "Enter" || event.key === "Tab") && menu.options[menuIndex]) { event.preventDefault(); selectMenuOption(menu.options[menuIndex]!); return; }
-      if (event.key === "Escape") { event.preventDefault(); setDismissedMenuDraft(draft); return; }
-    }
+    if (handleMenuKeyDown(event)) return;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       if (event.repeat) return;
@@ -535,53 +401,28 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
   const stopPrimaryAction = running && !hasPayload;
   const primaryActionDisabled = stopPrimaryAction
     ? interrupt.isPending
-    : blocked || !hasPayload || uploadingCount > 0 || send.isPending || sendQueuedMessage.isPending || (running && deliveryMode === "steer" && !activeTurnId && !parseSlashCommand(draft));
+    : blocked || !hasPayload || uploadingCount > 0 || send.isPending || sendingQueuedMessage || (running && deliveryMode === "steer" && !activeTurnId && !parseSlashCommand(draft));
   const runPrimaryAction = () => {
     if (stopPrimaryAction) interrupt.mutate();
     else submit();
   };
 
-  const cancelQueuedSubmission = (submission: QueuedSubmission) => {
-    if (submission.clientRequestId === queuedSubmission?.clientRequestId) {
-      lastAttemptedQueuedId.current = null;
-      sendQueuedMessage.reset();
-    }
-    removeQueuedSubmission(threadId, submission.clientRequestId);
-    if (submission.kind === "message") void Promise.all((submission.attachments ?? []).map((attachment) => endpoints.removeAttachment(attachment.id).catch(() => undefined)));
-  };
-  const queuedSubmissionSummary = (submission: QueuedSubmission) => submission.kind === "command"
-    ? submission.raw
-    : submission.text || (submission.attachments ?? []).map((attachment) => attachment.name).join("、");
-  const queuedSubmissionStatus = (submission: QueuedSubmission, index: number) => {
-    if (index > 0) return "等待前面的队列项";
-    if (queuedTurnBarrier) return queuedTurnBarrier.turnId ? "等待当前 Turn 完成" : "正在同步 Turn 状态";
-    if (submission.kind === "message" && sendQueuedMessage.isPending) return "正在发送下一 Turn";
-    if (submission.kind === "command" && queuedCommandPendingId === submission.clientRequestId) return "正在执行";
-    if (lastAttemptedQueuedId.current === submission.clientRequestId && !running) return submission.kind === "message" ? "发送失败，可重试" : "执行失败，可重试";
-    return running ? submission.kind === "message" ? "将在当前 Turn 完成后自动发送" : "将在当前 Turn 完成后自动执行" : "正在等待执行";
-  };
-
   return <div className={`composer-wrap ${compact ? "compact" : ""}`}>
     {uncertainTurnStart && <div className="uncertain-turn"><WarningCircle size={16} weight="fill" /><span>Codex 未确认上一条消息是否开始执行。为避免重复任务，请先显式核实；当前草稿不会丢失。</span><button disabled={resolveUncertainTurn.isPending} onClick={() => resolveUncertainTurn.mutate()}>{resolveUncertainTurn.isPending ? "正在核实…" : "确认未执行，恢复输入"}</button></div>}
-    {!!queuedSubmissions.length && <div className="queued-submission-list" aria-label={`排队内容，共 ${queuedSubmissions.length} 项`}>
-      <div className="queued-submission-heading"><ClockCounterClockwise size={15} weight="fill" /><span>排队内容</span><small>{queuedSubmissions.length} 项</small></div>
-      {queuedSubmissions.map((submission, index) => {
-        const isHead = index === 0; const pending = isHead && (sendQueuedMessage.isPending || queuedCommandPendingId === submission.clientRequestId);
-        const canRetry = isHead && !running && !pending && !queuedTurnBarrier && lastAttemptedQueuedId.current === submission.clientRequestId;
-        return <div className={`queued-command-banner ${submission.kind === "message" ? "queued-message-banner" : ""}`} key={submission.clientRequestId}><b>{index + 1}</b><span><strong>{queuedSubmissionSummary(submission)}</strong>{queuedSubmissionStatus(submission, index)}</span>{canRetry && <button onClick={() => { lastAttemptedQueuedId.current = null; sendQueuedMessage.reset(); void runQueuedSubmission(); }}>重试</button>}<button className="icon-only" aria-label={`取消第 ${index + 1} 项排队${submission.kind === "message" ? "需求" : "命令"}`} disabled={pending} onClick={() => cancelQueuedSubmission(submission)}><X size={13} /></button></div>;
-      })}
+    {!!queuedRows.length && <div className="queued-submission-list" aria-label={`排队内容，共 ${queuedRows.length} 项`}>
+      <div className="queued-submission-heading"><ClockCounterClockwise size={15} weight="fill" /><span>排队内容</span><small>{queuedRows.length} 项</small></div>
+      {queuedRows.map(({ submission, pending, canRetry, summary, status }, index) =>
+        <div className={`queued-command-banner ${submission.kind === "message" ? "queued-message-banner" : ""}`} key={submission.clientRequestId}>
+          <b>{index + 1}</b><span><strong>{summary}</strong>{status}</span>
+          {canRetry && <button onClick={retryQueuedSubmission}>重试</button>}
+          <button className="icon-only" aria-label={`取消第 ${index + 1} 项排队${submission.kind === "message" ? "需求" : "命令"}`} disabled={pending} onClick={() => cancelQueuedSubmission(submission)}><X size={13} /></button>
+        </div>
+      )}
     </div>}
     <div className="composer-shell">
       {menu && <div className="composer-suggestion-menu" role="listbox" aria-label={menu.title}><header><span>{menu.kind === "skill" ? <Cube size={14} /> : <Command size={14} />}{menu.title}</span><small>{menu.options.length} 项</small></header><div ref={suggestionList} className="composer-suggestion-list">{menu.options.length ? menu.options.map((option, index) => <button key={option.key} role="option" aria-selected={index === menuIndex} className={index === menuIndex ? "selected" : ""} onMouseDown={(event) => { event.preventDefault(); selectMenuOption(option); }}><span><strong>{option.label}</strong>{option.description && <small>{option.description}</small>}</span>{option.meta && <code>{option.meta}</code>}</button>) : <div className="composer-suggestion-empty">没有匹配项</div>}</div><footer>{menu.hint}</footer></div>}
       <div className={`composer ${running ? `${deliveryMode}-mode` : ""} ${draggingFiles ? "dragging-files" : ""}`} onDragEnter={(event) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDraggingFiles(true); } }} onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); event.dataTransfer.dropEffect = "copy"; } }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDraggingFiles(false); }} onDrop={(event) => { event.preventDefault(); setDraggingFiles(false); void uploadFiles([...event.dataTransfer.files]); }}>
-        {(attachments.length > 0 || uploadingCount > 0) && <div className="attachment-tray" aria-label="待发送附件">
-          {attachments.map((attachment) => <div className={`attachment-chip ${attachment.kind}`} key={attachment.id}>
-            {attachment.kind === "image" ? <img src={appUrl(attachment.url)} alt={attachment.name} /> : <span className="attachment-file-icon"><FileIcon size={18} /></span>}
-            <span className="attachment-copy"><strong>{attachment.name}</strong><small>{formatAttachmentSize(attachment.size)}</small></span>
-            <button type="button" aria-label={`移除附件 ${attachment.name}`} data-tooltip="移除附件" onClick={() => void removeAttachment(attachment)}><X size={12} /></button>
-          </div>)}
-          {pendingUploads.map((upload) => <div className="attachment-chip uploading" key={upload.id}><span className="attachment-file-icon"><SpinnerGap className="spinning" size={18} /></span><span className="attachment-copy"><strong>{upload.name}</strong><small>正在上传</small></span></div>)}
-        </div>}
+        <ComposerAttachmentList attachments={attachments} pendingUploads={pendingUploads} removeAttachment={removeAttachment} />
         {draggingFiles && <div className="attachment-drop-hint"><Paperclip size={18} />松开即可添加附件</div>}
         <textarea aria-label="消息" onBlur={() => setConfirmedDraft(null)} onCompositionStart={() => setConfirmedDraft(null)} ref={bindTextarea} value={draft} rows={2} disabled={blocked} onChange={(event) => { rememberSteerIntent(); setResolutionMessage(null); setFeedback(null); setDismissedMenuDraft(null); setDraft(threadId, event.target.value); setCursor(event.target.selectionStart); }} onPaste={(event) => { const files = [...event.clipboardData.files]; if (files.length) { event.preventDefault(); void uploadFiles(files); } }} onSelect={(event) => setCursor(event.currentTarget.selectionStart)} onClick={(event) => setCursor(event.currentTarget.selectionStart)} onKeyUp={(event) => setCursor(event.currentTarget.selectionStart)} onKeyDown={handleKeyDown} placeholder={uncertainTurnStart ? "请先核实上一条消息是否执行" : disconnected || blocked ? undefined : running && deliveryMode === "queue" ? "输入排队需求；可连续加入多条" : running ? "追加到当前 Turn；Slash 命令会排队执行" : !codexFeatures ? "输入消息；可添加图片或文件，/ 执行命令" : "输入消息；可粘贴图片或添加文件，$ 调用 Skill，/ 执行命令"} />
         <div className="composer-toolbar">

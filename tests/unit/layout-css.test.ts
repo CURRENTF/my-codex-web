@@ -175,7 +175,7 @@ describe("viewport layout CSS", () => {
     expect(rule(".queued-submission-list")).toContain("overflow-y: auto");
     expect(rule(".queued-submission-heading")).toContain("position: sticky");
     expect(rule(".queued-command-banner")).not.toMatch(/\b(?:border|background):/);
-    expect(composerSource).toContain('aria-label={`排队内容，共 ${queuedSubmissions.length} 项`}');
+    expect(composerSource).toContain('aria-label={`排队内容，共 ${queuedRows.length} 项`}');
   });
 
   it("shows Fast as a compact accessible service-tier switch", () => {

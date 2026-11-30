@@ -1,4 +1,3 @@
-import { appUrl } from "./app-base";
 import { NewSessionDialog } from "./components/NewSessionDialog";
 import { sessionBackend, type BackendId, type BackendOption, type ModelOption } from "@codex-web/shared-types";
 import { backendCatalogKey } from "./backend-catalog";
@@ -6,15 +5,13 @@ import { useAttachmentDrafts } from "./attachment-drafts";
 import { removeSessionHistory } from "./session-history-cache";
 import { MachineMonitor } from "./components/MachineMonitor";
 import { sessionCreationDefaults, useComposerPreferences } from "./composer-preferences";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from "react";
-import { FolderOpen, List, LockKey, ShieldWarning, SpinnerGap, TerminalWindow, Trash, WarningCircle, WifiSlash, X } from "@phosphor-icons/react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { List, SpinnerGap, TerminalWindow, Trash, WarningCircle, WifiSlash, X } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router";
-import type { BootstrapPayload, Preferences, Project, SessionSummary, SessionSummaryUiEventPayload, UiEvent } from "@codex-web/shared-types";
-import { api, authenticateWebUi, bootstrap, endpoints, isPasswordRequiredError, newClientRequestId, type SessionPayload } from "./api";
-import { applySessionEvent } from "./live-session";
+import type { Preferences, Project, SessionSummary } from "@codex-web/shared-types";
+import { api, bootstrap, endpoints, isPasswordRequiredError, newClientRequestId, type SessionPayload } from "./api";
 import { fetchMergedSession } from "./session-query";
-import { synchronizeLiveSnapshot } from "./snapshot-refresh";
 import { COMPOSER_FOCUS_RETRY_DELAYS, shouldRestoreComposerFocus } from "./composer-focus";
 import { shouldWarnAboutParallelFullAccess } from "./parallel-write-warning";
 import { resizedSideChatWidth } from "./side-chat-layout";
@@ -22,10 +19,9 @@ import { bootstrapGate } from "./bootstrap-gate";
 import { shouldRunFocusRescan } from "./focus-rescan";
 import { refreshProjectAvailability, refreshProjectAvailabilityAfterError } from "./project-refresh";
 import { recentSessionToAutoOpen, sessionCreationProjectId } from "./session-selection";
-import { applyCachedSessionSummaryEvent, patchCachedSessionSummary, removeCachedSessionSummary, upsertCachedSessionSummary } from "./session-summary-cache";
-import { browserNotificationControlState, currentBrowserNotificationPermission, persistTurnCompletionNotificationsEnabled, readTurnCompletionNotificationsEnabled, requestBrowserNotificationPermission, shouldNotifyTurnCompletion, showTurnCompletionNotification, type BrowserNotificationPermission } from "./browser-notifications";
-import { playCompletionNotificationSound, preloadCompletionNotificationSound, unlockCompletionNotificationSound } from "./notification-sound";
-import { queryClient } from "./main";
+import { patchCachedSessionSummary, removeCachedSessionSummary, upsertCachedSessionSummary } from "./session-summary-cache";
+import { AuthGate, ConnectionGate, EmptyWorkspace, WebPasswordGate } from "./components/WorkspaceGates";
+import { useRealtimeSync } from "./useRealtimeSync";
 import { useAppStore } from "./store";
 import { ProjectDirectoryDialog } from "./components/ProjectDirectoryDialog";
 import { ConfirmationDialog } from "./components/ActionDialog";
@@ -35,55 +31,6 @@ import { Sidebar } from "./components/Sidebar";
 import { SidebarResizer } from "./components/SidebarResizer";
 
 function threadIdFromPath(pathname: string): string | null { return /^\/sessions\/([^/]+)$/.exec(pathname)?.[1] ?? null; }
-
-function AuthGate() {
-  return <main className="blocking-page"><div className="blocking-panel"><div className="blocking-icon"><ShieldWarning size={28} weight="fill" /></div><h1>需要 Codex 登录</h1><p>请先在启动 Codex Web 所使用的 CODEX_HOME 中通过 CLI 完成登录，然后重新启动服务。</p><code>codex login</code><p className="blocking-note">Web UI 不读取或保存凭证。</p></div></main>;
-}
-
-function ConnectionGate() {
-  return <main className="blocking-page"><div className="blocking-panel"><div className="blocking-icon"><WarningCircle size={28} weight="fill" /></div><h1>Codex App Server 连接中断</h1><p>本地服务正在尝试重新连接。恢复后刷新此页面；若持续失败，请检查服务日志和 Codex CLI。</p></div></main>;
-}
-
-function WebPasswordGate({ onAuthenticated }: { onAuthenticated(): Promise<void> }) {
-  const [password, setPassword] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState("");
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!password || submitting) return;
-    setSubmitting(true);
-    setError("");
-    try {
-      await authenticateWebUi(password);
-      setPassword("");
-      await onAuthenticated();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "登录失败，请重试。");
-    } finally {
-      setSubmitting(false);
-    }
-  };
-  return <main className="blocking-page password-page">
-    <form className="blocking-panel password-panel" onSubmit={(event) => void submit(event)}>
-      <div className="blocking-icon password-icon"><LockKey size={27} weight="fill" /></div>
-      <div className="password-heading"><span>CODEX WEB</span><h1>进入工作区</h1></div>
-      <p>此服务可执行本机项目任务。请输入访问密码继续。</p>
-      <label className="password-field">
-        <span>访问密码</span>
-        <input autoFocus type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Password" />
-      </label>
-      {error && <p className="password-error" role="alert">{error}</p>}
-      <button className="button primary password-submit" type="submit" disabled={!password || submitting}>
-        {submitting ? <><SpinnerGap size={16} className="spinning" />正在验证</> : <>继续<LockKey size={15} /></>}
-      </button>
-      <p className="blocking-note">登录状态仅保存在当前浏览器的安全 Cookie 中。</p>
-    </form>
-  </main>;
-}
-
-function EmptyWorkspace({ onAdd }: { onAdd(): void }) {
-  return <main className="empty-workspace"><div className="empty-illustration"><FolderOpen size={34} /></div><h1>添加第一个 Project</h1><p>选择一个本地文件夹，Codex Web 会扫描启动服务所使用的 CODEX_HOME 中与该路径匹配的 Session。</p><button className="button primary large" onClick={onAdd}><FolderOpen size={17} />选择文件夹</button></main>;
-}
 
 export function App() {
   const navigate = useNavigate(); const location = useLocation(); const client = useQueryClient();
@@ -99,9 +46,7 @@ export function App() {
   const [newSessionProjectId, setNewSessionProjectId] = useState<string | null>(null);
   const [sessionCreateError, setSessionCreateError] = useState<string | null>(null);
   const [webLoginExpired, setWebLoginExpired] = useState(false);
-  const [turnNotificationsEnabled, setTurnNotificationsEnabled] = useState(readTurnCompletionNotificationsEnabled);
-  const [notificationPermission, setNotificationPermission] = useState<BrowserNotificationPermission>(currentBrowserNotificationPermission);
-  const initialized = useRef(false); const lastFocusScan = useRef(0); const autoOpenSuppressedRef = useRef(false); const workspaceRef = useRef<HTMLElement>(null); const mainComposerRef = useRef<HTMLTextAreaElement>(null);
+  const lastFocusScan = useRef(0); const autoOpenSuppressedRef = useRef(false); const workspaceRef = useRef<HTMLElement>(null); const mainComposerRef = useRef<HTMLTextAreaElement>(null);
   const sessionCreationInFlight = useRef(false);
   const restoreMainComposerFocus = useRef(false); const focusOrigin = useRef<Element | null>(null); const focusTimers = useRef<number[]>([]);
   const bindMainComposer = useCallback((element: HTMLTextAreaElement | null) => { mainComposerRef.current = element; }, []);
@@ -132,8 +77,8 @@ export function App() {
   const bootstrapReady = !!bootstrapData && !webLoginRequired;
   const projectsQuery = useQuery({ queryKey: ["projects"], queryFn: endpoints.projects, enabled: bootstrapReady });
   const allSessionsQuery = useQuery({ queryKey: ["sessions", "", preferences?.sortDirection], queryFn: ({ signal }) => endpoints.sessions("", preferences?.sortDirection ?? "desc", signal), enabled: bootstrapReady && !!bootstrapData?.authReady });
+  const sideChats = useAppStore((state) => state.sideChats);
   const filteredSessionsQuery = useQuery({ queryKey: ["sessions", search, preferences?.sortDirection], queryFn: ({ signal }) => endpoints.sessions(search, preferences?.sortDirection ?? "desc", signal), enabled: bootstrapReady && !!bootstrapData?.authReady && !!search.trim() });
-  const consume = useAppStore((state) => state.consume); const initialize = useAppStore((state) => state.initialize); const markDisconnected = useAppStore((state) => state.markDisconnected); const sideChats = useAppStore((state) => state.sideChats);
   const projects = projectsQuery.data ?? bootstrapData?.projects ?? []; const allSessions = allSessionsQuery.data ?? []; const sessions = search.trim() ? (filteredSessionsQuery.data ?? []) : allSessions;
   const connectionState = useAppStore((state) => state.connectionState);
   const codexConnectionState = useAppStore((state) => state.codexConnectionState);
@@ -142,19 +87,12 @@ export function App() {
     connectionState !== "connected" ? null :
     codexConnectionState !== "connected" ? "Codex 暂不可用" :
     !codexAvailable ? "Codex 账户暂不可用" : null;
-  const applyLiveSnapshot = useCallback((snapshot: BootstrapPayload, transportState: BootstrapPayload["connection"]["state"]) => {
-    const codex = snapshot.backends?.find((backend) => backend.id === "codex");
-    useAppStore.setState({
-      codexConnectionState: (codex?.connected ?? codex?.available ?? true) ? "connected" : "disconnected",
-      codexAvailable: codex?.available ?? true,
-    });
-    initialize(snapshot.runtimeStates, snapshot.activeSideChats, snapshot.itemDeltas, snapshot.pendingRequests, transportState, snapshot.eventSeq, snapshot.sessionPrefills, snapshot.subagents);
-  }, [initialize]);
   const selected = allSessions.find((session) => session.threadId === selectedThreadId); const selectedProject = projects.find((project) => project.id === selected?.projectId) ?? null;
   const sideChat = useMemo(() => Object.values(sideChats).find((item) => item.parentThreadId === selectedThreadId), [sideChats, selectedThreadId]);
   const sideThreadId = sideChat?.threadId ?? null;
-  const notificationContext = useRef({ activeThreadId: selectedThreadId, sessions: allSessions, enabled: turnNotificationsEnabled, permission: notificationPermission, navigate });
-  notificationContext.current = { activeThreadId: selectedThreadId, sessions: allSessions, enabled: turnNotificationsEnabled, permission: notificationPermission, navigate };
+  const { notificationState, toggleTurnNotifications } = useRealtimeSync({
+    bootstrapData, webLoginRequired, setWebLoginExpired, selectedThreadId, allSessions,
+  });
   useEffect(() => setSideCloseError(null), [sideThreadId]);
   const mainRuntime = useAppStore((state) => selectedThreadId ? state.runtimes[selectedThreadId] : undefined);
   const sideRuntime = useAppStore((state) => sideThreadId ? state.runtimes[sideThreadId] : undefined);
@@ -166,179 +104,10 @@ export function App() {
   );
 
   useEffect(() => {
-    if (!bootstrapData || initialized.current || webLoginRequired) return;
-    initialized.current = true;
-    applyLiveSnapshot(bootstrapData, bootstrapData.connection.state === "connected" ? "connecting" : bootstrapData.connection.state);
-  }, [applyLiveSnapshot, bootstrapData, webLoginRequired]);
-  useEffect(() => {
     if (!allSessionsQuery.isSuccess) return;
     const threadId = recentSessionToAutoOpen(selectedThreadId, allSessions, projects, preferences?.lastProjectId, autoOpenSuppressedRef.current || autoOpenSuppressed);
     if (threadId) navigate(`/sessions/${threadId}`, { replace: true });
   }, [allSessions, allSessionsQuery.isSuccess, autoOpenSuppressed, navigate, preferences?.lastProjectId, projects, selectedThreadId]);
-  useEffect(() => {
-    if (!bootstrapReady) return;
-    let socket: WebSocket | null = null; let retryTimer: number | undefined; let retryAttempt = 0; let disposed = false; let snapshotRefresh: Promise<boolean> | null = null;
-    let buffering = false; let bufferedEvents: UiEvent[] = [];
-    const applyEvent = (event: UiEvent) => {
-      if (event.seq <= useAppStore.getState().lastEventSeq) return;
-      const liveDeltas = useAppStore.getState().deltas;
-      const eventConnectionState = event.type === "connection.changed" ? event.payload.state : undefined;
-      if (eventConnectionState !== "connected") consume(event);
-      if (eventConnectionState === "connected") void refreshSnapshot().catch(recoverSnapshot);
-      if (event.type === "backend.connection.changed") void client.invalidateQueries({ queryKey: ["bootstrap"] });
-      if (event.type === "account.rateLimits.updated" || event.type === "backend.connection.changed" || eventConnectionState === "connected") {
-        void client.invalidateQueries({ queryKey: ["account-rate-limits"] });
-      }
-      if (event.type === "session.summary.updated" && event.threadId) {
-        const summaryPayload: Partial<SessionSummaryUiEventPayload> = typeof event.payload === "object" && event.payload !== null
-          ? event.payload
-          : {};
-        applyCachedSessionSummaryEvent(
-          client,
-          event.threadId,
-          summaryPayload,
-          useAppStore.getState().runtimes[event.threadId]?.state,
-          event.emittedAt,
-        );
-        if (summaryPayload.reason === "session-created" || summaryPayload.reason === "fork-created") {
-          void client.invalidateQueries({ queryKey: ["sessions"] });
-        }
-        if (summaryPayload.reason === "renamed" && summaryPayload.name !== undefined) {
-          client.setQueryData<SessionPayload>(["session", event.threadId], (current) => current
-            ? { ...current, thread: { ...current.thread, name: summaryPayload.name ?? null } }
-            : current);
-        }
-        const prefill = summaryPayload.prefill;
-        if (typeof prefill === "string" && prefill) useAppStore.getState().restorePrefill(event.threadId, prefill);
-      }
-      if (event.type === "turn.completed" && event.threadId) {
-        const turn = event.payload.turn;
-        const context = notificationContext.current;
-        if (turn) {
-          const input = {
-            threadId: event.threadId,
-            turnId: turn.id,
-            status: turn.status,
-            sessionTitle: context.sessions.find((session) => session.threadId === event.threadId)?.title ?? "Codex Session",
-            activeThreadId: context.activeThreadId,
-            documentVisible: document.visibilityState === "visible",
-          };
-          if (shouldNotifyTurnCompletion(input, context.enabled, context.permission)) {
-            if (showTurnCompletionNotification(input, (threadId) => notificationContext.current.navigate(`/sessions/${threadId}`))) playCompletionNotificationSound();
-          }
-        }
-      }
-      if (["turn.started", "turn.completed", "turn.error", "item.upserted", "item.delta", "goal.updated", "goal.cleared", "session.settings.updated"].includes(event.type) && event.threadId) {
-        client.setQueryData<SessionPayload>(["session", event.threadId], (current) => applySessionEvent(current, event, liveDeltas));
-      }
-      if (event.type === "sessions.rescanned") void client.invalidateQueries({ queryKey: ["sessions"] });
-    };
-    const refreshSnapshot = () => {
-      if (snapshotRefresh) return snapshotRefresh;
-      buffering = true;
-      snapshotRefresh = synchronizeLiveSnapshot({
-        loadSnapshot: bootstrap,
-        applySnapshotAndResumeEvents: (fresh) => {
-          if (disposed) return false;
-          client.setQueryData(["bootstrap"], fresh);
-          client.setQueryData(["projects"], fresh.projects);
-          const transportState = socket?.readyState === WebSocket.OPEN ? fresh.connection.state : useAppStore.getState().connectionState;
-          applyLiveSnapshot(fresh, transportState);
-          const replay = bufferedEvents.filter((event) => event.seq > fresh.eventSeq).sort((left, right) => left.seq - right.seq);
-          bufferedEvents = [];
-          buffering = false;
-          for (const event of replay) applyEvent(event);
-          return true;
-        },
-        refreshQueries: async () => {
-          await Promise.all([
-            client.invalidateQueries({ queryKey: ["sessions"] }),
-            client.invalidateQueries({ queryKey: ["session"] }),
-          ]);
-        },
-      }).finally(() => {
-        snapshotRefresh = null;
-        if (buffering) {
-          buffering = false;
-          bufferedEvents = [];
-        }
-      });
-      return snapshotRefresh;
-    };
-    const closeCurrentSocket = () => {
-      const current = socket;
-      socket = null;
-      if (!current) return;
-      current.onopen = null;
-      current.onmessage = null;
-      current.onclose = null;
-      current.onerror = null;
-      current.close();
-    };
-    const scheduleReconnect = () => {
-      if (disposed || retryTimer !== undefined) return;
-      const delay = Math.min(10_000, 500 * 2 ** retryAttempt++);
-      retryTimer = window.setTimeout(() => {
-        retryTimer = undefined;
-        void refreshSnapshot().then((ready) => { if (ready) connect(); }).catch(recoverSnapshot);
-      }, delay);
-    };
-    const recoverSnapshot = (error: unknown) => {
-      if (disposed) return;
-      closeCurrentSocket();
-      markDisconnected();
-      if (isPasswordRequiredError(error)) setWebLoginExpired(true);
-      else scheduleReconnect();
-    };
-    const connect = () => {
-      if (socket && (socket.readyState === WebSocket.CONNECTING || socket.readyState === WebSocket.OPEN)) return;
-      const protocol = window.location.protocol === "https:" ? "wss" : "ws";
-      const nextSocket = new WebSocket(`${protocol}://${window.location.host}${appUrl("/api/events")}`);
-      socket = nextSocket;
-      nextSocket.onopen = () => {
-        if (socket !== nextSocket) return;
-        retryAttempt = 0;
-        void refreshSnapshot().catch(recoverSnapshot);
-      };
-      nextSocket.onmessage = (message) => {
-        if (socket !== nextSocket) return;
-        const event = JSON.parse(message.data) as UiEvent;
-        if (buffering) bufferedEvents.push(event);
-        else applyEvent(event);
-      };
-      nextSocket.onclose = () => {
-        if (socket !== nextSocket) return;
-        socket = null;
-        markDisconnected();
-        scheduleReconnect();
-      };
-    };
-    connect();
-    return () => { disposed = true; if (retryTimer !== undefined) window.clearTimeout(retryTimer); closeCurrentSocket(); };
-  }, [applyLiveSnapshot, bootstrapReady, client, consume, markDisconnected]);
-  useEffect(() => {
-    const refreshNotificationState = () => {
-      setNotificationPermission(currentBrowserNotificationPermission());
-      setTurnNotificationsEnabled(readTurnCompletionNotificationsEnabled());
-    };
-    window.addEventListener("focus", refreshNotificationState);
-    window.addEventListener("storage", refreshNotificationState);
-    return () => {
-      window.removeEventListener("focus", refreshNotificationState);
-      window.removeEventListener("storage", refreshNotificationState);
-    };
-  }, []);
-  useEffect(() => {
-    if (!turnNotificationsEnabled) return;
-    preloadCompletionNotificationSound();
-    const unlock = () => { unlockCompletionNotificationSound(); };
-    window.addEventListener("pointerdown", unlock, { once: true });
-    window.addEventListener("keydown", unlock, { once: true });
-    return () => {
-      window.removeEventListener("pointerdown", unlock);
-      window.removeEventListener("keydown", unlock);
-    };
-  }, [turnNotificationsEnabled]);
   useEffect(() => {
     const onFocus = () => {
       const now = Date.now();
@@ -360,23 +129,6 @@ export function App() {
   useEffect(() => () => { for (const timer of focusTimers.current) window.clearTimeout(timer); }, []);
 
   const updatePreferences = useMutation({ mutationFn: (changes: Partial<Preferences>) => endpoints.preferences(changes), onSuccess: (updated) => client.setQueryData(["bootstrap"], bootstrapData ? { ...bootstrapData, preferences: updated } : bootstrapData) });
-  const notificationState = browserNotificationControlState(turnNotificationsEnabled, notificationPermission);
-  const toggleTurnNotifications = async () => {
-    if (notificationState === "unsupported" || notificationState === "blocked") return;
-    if (notificationState === "enabled") {
-      persistTurnCompletionNotificationsEnabled(false);
-      setTurnNotificationsEnabled(false);
-      return;
-    }
-    preloadCompletionNotificationSound();
-    unlockCompletionNotificationSound();
-    const permission = await requestBrowserNotificationPermission();
-    setNotificationPermission(permission);
-    if (permission !== "granted") return;
-    persistTurnCompletionNotificationsEnabled(true);
-    setTurnNotificationsEnabled(true);
-    playCompletionNotificationSound();
-  };
   const fullAccessNoticeSeen = selectedProject
     ? preferences?.fullAccessNoticeSeenProjects.includes(selectedProject.id) ?? false
     : true;
