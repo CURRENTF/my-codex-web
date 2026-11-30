@@ -15,20 +15,41 @@ const memory = new Map<string, CachedSession>();
 let lastWrite = 0;
 let database: Promise<IDBDatabase | null> | undefined;
 function openDatabase(): Promise<IDBDatabase | null> {
-  return database ??= new Promise((resolve) => {
-    if (typeof indexedDB === "undefined") return resolve(null);
-    try {
-      // Storage may be blocked by another tab; never hold network loading indefinitely.
-      const timeout = setTimeout(() => resolve(null), 500);
-      const request = indexedDB.open(appStorageKey("codex-web-session-history-v1"), 1);
-      request.onupgradeneeded = () => {
-        request.result.createObjectStore("sessions", { keyPath: "id" });
-        request.result.createObjectStore("metadata", { keyPath: "id" });
-      };
-      request.onsuccess = () => { clearTimeout(timeout); resolve(request.result); };
-      request.onerror = request.onblocked = () => { clearTimeout(timeout); resolve(null); };
-    } catch { resolve(null); }
+  if (database) return database;
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  let request: IDBOpenDBRequest;
+  try {
+    request = indexedDB.open(appStorageKey("codex-web-session-history-v1"), 1);
+  } catch {
+    return Promise.resolve(null);
+  }
+  const opening = new Promise<IDBDatabase | null>((resolve) => {
+    let failed = false;
+    const clearDatabase = () => { if (database === opening) database = undefined; };
+    const fail = () => {
+      failed = true;
+      clearTimeout(timeout);
+      clearDatabase();
+      resolve(null);
+    };
+    // Storage may be blocked by another tab; never hold network loading indefinitely.
+    const timeout = setTimeout(fail, 1_500);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore("sessions", { keyPath: "id" });
+      request.result.createObjectStore("metadata", { keyPath: "id" });
+    };
+    request.onerror = request.onblocked = fail;
+    request.onsuccess = () => {
+      clearTimeout(timeout);
+      const db = request.result;
+      if (failed) { db.close(); return; }
+      db.onclose = clearDatabase;
+      db.onversionchange = () => { db.close(); clearDatabase(); };
+      resolve(db);
+    };
   });
+  database = opening;
+  return opening;
 }
 function remember(entry: CachedSession) {
   memory.delete(entry.id);

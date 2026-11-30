@@ -50,14 +50,11 @@ export function registerAuthRoutes(app: FastifyInstance, { passwordRequired, log
   app.get("/api/bootstrap", async (_request, reply) => {
     reply.header("cache-control", "no-store, max-age=0");
     if (!passwordRequired) setSessionCookie(reply);
-    // Read Codex readiness with the event sequence below, after the other backends finish probing.
-    const backends = (await adapter.describe()).map((backend) =>
-      backend.id === "codex" ? adapter.describeCodex(getConnectionState() === "connected") : backend);
     return {
       eventSeq: events.currentSeq,
       connection: { state: "connected", codexVersion: null },
       authReady: true,
-      backends,
+      backends: adapter.describeForBootstrap(getConnectionState() === "connected"),
       csrfToken,
       projects: repositories.listProjects(),
       preferences: repositories.getPreferences(),

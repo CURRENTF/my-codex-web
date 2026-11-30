@@ -10,7 +10,8 @@ export function useBackendCatalog(backend: BackendId) {
   const query = useQuery({
     queryKey: backendCatalogKey(backend),
     queryFn: ({ signal }) => api<BackendOption>(`/api/backends/${backend}?refresh=1`, { signal }),
-    initialData: () => client.getQueryData<BootstrapPayload>(["bootstrap"])?.backends?.find((item) => item.id === backend),
+    initialData: () => client.getQueryData<BootstrapPayload>(["bootstrap"])?.backends?.find((item) =>
+      item.id === backend && (backend === "codex" || item.available)),
     initialDataUpdatedAt: () => client.getQueryState(["bootstrap"])?.dataUpdatedAt,
     staleTime: CATALOG_STALE_MS,
     retry: false,

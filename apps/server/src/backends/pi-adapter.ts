@@ -7,6 +7,7 @@ import type {
   SessionItem, SessionSettings, SessionThread, SessionTurn,
 } from "@codex-web/shared-types";
 import { AppError } from "../infra/app-error.js";
+import { BackendCatalog } from "./backend-catalog.js";
 import { FileSessionStore } from "./file-session-store.js";
 import { PiRpc } from "./pi-rpc.js";
 
@@ -35,7 +36,7 @@ export class PiAdapter extends EventEmitter {
   private readonly loading = new Map<string, Promise<LiveSession>>();
   private readonly questions = new Map<string, { rpc: PiRpc; nativeId: string; method: string; threadId: string }>();
   private modelsValue: ModelOption[] = [];
-  private probePromise?: Promise<BackendOption>;
+  private readonly catalog = new BackendCatalog("pi", () => this.probe());
   private disposed = false;
   constructor(private readonly directory: string, private readonly command?: string) {
     super();
@@ -47,10 +48,8 @@ export class PiAdapter extends EventEmitter {
     this.records = this.sessionStore.load();
   }
   get models(): ModelOption[] { return this.modelsValue; }
-  async describe(): Promise<BackendOption> {
-    this.probePromise ??= this.probe().finally(() => { this.probePromise = undefined; });
-    return this.probePromise;
-  }
+  describe(refresh = false): Promise<BackendOption> { return this.catalog.describe(refresh); }
+  describeForBootstrap(): BackendOption { return this.catalog.describeForBootstrap(); }
   private async probe(): Promise<BackendOption> {
     const rpc = new PiRpc(this.directory, ["--no-session", "--no-extensions", "--no-skills", "--no-prompt-templates"], this.command);
     rpc.on("failure", () => undefined);
@@ -67,8 +66,6 @@ export class PiAdapter extends EventEmitter {
       }));
       return { id: "pi", name: "pi", available: this.models.length > 0, models: this.models,
         ...(this.models.length ? {} : { message: "pi 尚无可用模型。请在服务所在机器配置 pi 的 API Key 或通过 pi /login 登录。" }) };
-    } catch (error) {
-      return { id: "pi", name: "pi", available: false, models: [], message: error instanceof Error ? error.message : "无法启动 pi" };
     } finally { rpc.stop(); }
   }
   async startSession(cwd: string, settings: SessionSettings, _ephemeral = false, threadSource = "codex-web") {

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PiAdapter } from "../../apps/server/src/backends/pi-adapter.js";
+import { PiRpc } from "../../apps/server/src/backends/pi-rpc.js";
 import { BackendRouter } from "../../apps/server/src/backends/agent-backend.js";
 import { ThreadRuntimeRegistry } from "../../apps/server/src/services/runtime-registry.js";
 import type { AdapterEvent, AdapterPendingRequest } from "@codex-web/codex-adapter";
@@ -20,6 +21,29 @@ async function setup() {
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 
 describe("per-session Pi backend", () => {
+  it("reuses the model probe for five minutes and bypasses the cache on explicit refresh", async () => {
+    const { pi } = await setup();
+    const router = new BackendRouter(new EventEmitter() as never, pi);
+    const start = vi.spyOn(PiRpc.prototype, "start");
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const first = await pi.describe();
+      expect(first).toMatchObject({ available: true });
+      now += 5 * 60_000 - 1;
+      expect(await pi.describe()).toBe(first);
+      expect(start).toHaveBeenCalledTimes(1);
+
+      const refreshed = await router.describeBackend("pi", true);
+      expect(refreshed).toEqual(first);
+      expect(start).toHaveBeenCalledTimes(2);
+
+      now += 5 * 60_000;
+      expect(pi.describeForBootstrap()).toBe(refreshed);
+      expect(await pi.describe()).toEqual(first);
+      expect(start).toHaveBeenCalledTimes(3);
+    } finally { clock.mockRestore(); start.mockRestore(); }
+  });
   it("routes simultaneous Codex and Pi sessions without changing the default backend", async () => {
     const { pi, directory } = await setup();
     const codex = Object.assign(new EventEmitter(), { connected: true, startSession: vi.fn(async () => ({ thread: { id: "codex-id" } })), startTurn: vi.fn(async () => ({ turn: { id: "codex-turn" } })), getGoal: vi.fn(async () => null) });

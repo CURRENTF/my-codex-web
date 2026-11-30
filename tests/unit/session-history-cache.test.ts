@@ -10,6 +10,31 @@ const payload = (id: string, text = "cached"): SessionPayload => ({
 
 beforeEach(() => vi.resetModules());
 describe("persistent session history", () => {
+  it.each(["timeout", "error"])("retries opening IndexedDB after an initial %s", async (failure) => {
+    const data = payload(`recover-${failure}`);
+    let cache = await import("../../apps/web/src/features/session/session-history-cache");
+    await cache.writeSessionHistory(data.thread.id, data, sessionSyncResponse(data).sync);
+    vi.resetModules();
+    cache = await import("../../apps/web/src/features/session/session-history-cache");
+    const failedRequest = {} as IDBOpenDBRequest;
+    const open = vi.spyOn(indexedDB, "open").mockReturnValueOnce(failedRequest);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const first = cache.readSessionHistory(data.thread.id);
+      if (failure === "timeout") await vi.advanceTimersByTimeAsync(1_500);
+      else failedRequest.onerror?.(new Event("error"));
+      expect(await first).toBeUndefined();
+      expect((await cache.readSessionHistory(data.thread.id))?.payload).toEqual(data);
+      expect(open).toHaveBeenCalledTimes(2);
+
+      if (failure === "timeout") {
+        const lateDatabase = { close: vi.fn() };
+        Object.defineProperty(failedRequest, "result", { value: lateDatabase });
+        failedRequest.onsuccess?.(new Event("success"));
+        expect(lateDatabase.close).toHaveBeenCalledOnce();
+      }
+    } finally { vi.useRealTimers(); open.mockRestore(); }
+  });
   it("restores from IndexedDB after memory is discarded and deletes archived history", async () => {
     let cache = await import("../../apps/web/src/features/session/session-history-cache");
     const data = payload("persist");

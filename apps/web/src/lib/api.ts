@@ -41,8 +41,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return request<T>(path, init, true);
 }
 
-export async function bootstrap(): Promise<BootstrapPayload> {
-  const payload = await api<BootstrapPayload>("/api/bootstrap", { cache: "no-store" });
+export async function bootstrap({ signal }: { signal?: AbortSignal } = {}): Promise<BootstrapPayload> {
+  const payload = await api<BootstrapPayload>("/api/bootstrap", { cache: "no-store", signal });
   csrfToken = payload.csrfToken;
   return payload;
 }

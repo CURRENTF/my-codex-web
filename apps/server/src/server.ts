@@ -6,7 +6,7 @@ import { ServiceRestartConflictError, ServiceRestartManager } from "./services/s
 import { PromptScheduler } from "./services/prompt-scheduler.js";
 import { MachineMetricsSampler } from "./services/machine-metrics.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import { createReadStream, existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import path from "node:path";
 import Fastify from "fastify";
@@ -279,10 +279,20 @@ export async function createServer() {
 
   const webDist = path.join(config.projectRoot, "apps/web/dist");
   if (existsSync(webDist)) {
-    await app.register(fastifyStatic, { root: webDist, wildcard: false });
+    await app.register(fastifyStatic, {
+      root: webDist, wildcard: false,
+      setHeaders: (reply, filePath) => {
+        const relativePath = path.relative(webDist, filePath);
+        if (relativePath === "index.html") {
+          reply.header("cache-control", "no-cache");
+        } else if (relativePath.startsWith(`assets${path.sep}`) && /-[\w-]{8}\.[^.]+$/.test(path.basename(filePath))) {
+          reply.header("cache-control", "public, max-age=31536000, immutable");
+        }
+      },
+    });
     app.setNotFoundHandler((request, reply) => {
       if (!request.url.startsWith("/api/") && acceptsSpaDocument(request.raw.method ?? "", request.headers.accept)) {
-        reply.type("text/html").send(createReadStream(path.join(webDist, "index.html")));
+        return reply.sendFile("index.html");
       } else reply.code(404).send({ error: "Not found" });
     });
   }
@@ -292,6 +302,7 @@ export async function createServer() {
     else socket.destroy();
   });
 
+  adapter.describeForBootstrap(); // Warm the native catalogs without delaying startup.
   await adapter.start();
   await recovery.waitForCurrent();
   startupPhase = false;

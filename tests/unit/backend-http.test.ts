@@ -1,8 +1,10 @@
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { PiRpc } from "../../apps/server/src/backends/pi-rpc.js";
+import * as agyProcess from "../../apps/server/src/backends/agy-process.js";
 const state = vi.hoisted(() => ({ directory: "" }));
 vi.mock("@codex-web/codex-adapter", async (original) => {
   const actual = await original<typeof import("@codex-web/codex-adapter")>();
@@ -19,16 +21,70 @@ vi.mock("../../apps/server/src/infra/config.js", () => ({ config: {
   updateRepository: state.directory, updateRemote: "origin", updateBranch: "main", updateRestartCommand: null,
 } }));
 let server: Awaited<ReturnType<typeof import("../../apps/server/src/server.js").createServer>>;
+let coldBackends: unknown;
 let cookie: string, csrf: string;
+const appHost = { host: "127.0.0.1:7373" };
 const headers = () => ({ host: "127.0.0.1:7373", origin: "http://127.0.0.1:7373", cookie, "x-csrf-token": csrf });
 beforeAll(async () => {
   vi.stubEnv("LOG_LEVEL", "silent");
   state.directory = await realpath(await mkdtemp(path.join(tmpdir(), "backend-http-")));
-  const { createServer } = await import("../../apps/server/src/server.js"); server = await createServer();
-  const response = await server.app.inject({ url: "/api/bootstrap", headers: { host: "127.0.0.1:7373" } });
-  cookie = `${response.cookies[0]!.name}=${response.cookies[0]!.value}`; csrf = response.json().csrfToken;
+  const dist = path.join(state.directory, "apps/web/dist");
+  await mkdir(path.join(dist, "assets"), { recursive: true });
+  await Promise.all([
+    writeFile(path.join(dist, "index.html"), "<!DOCTYPE html><title>App</title>"),
+    writeFile(path.join(dist, "assets/app-C0dex123.js"), "console.log('app')"),
+    writeFile(path.join(dist, "assets/plain.js"), "console.log('plain')"),
+  ]);
+  let releaseProbes!: () => void;
+  const blocked = new Promise<void>((resolve) => { releaseProbes = resolve; });
+  const request = PiRpc.prototype.request;
+  const query = agyProcess.agyQuery;
+  const pi = vi.spyOn(PiRpc.prototype, "request").mockImplementation(function (this: PiRpc, ...args) {
+    return blocked.then(() => request.apply(this, args));
+  });
+  const agy = vi.spyOn(agyProcess, "agyQuery").mockImplementation((...args) => blocked.then(() => query(...args)));
+  try {
+    const { createServer } = await import("../../apps/server/src/server.js");
+    server = await createServer();
+    expect(pi).toHaveBeenCalledTimes(2);
+    expect(agy).toHaveBeenCalledTimes(2);
+    const response = await server.app.inject({ url: "/api/bootstrap", headers: appHost });
+    expect(response.statusCode).toBe(200);
+    const bootstrap = response.json();
+    coldBackends = bootstrap.backends;
+    cookie = `${response.cookies[0]!.name}=${response.cookies[0]!.value}`; csrf = bootstrap.csrfToken;
+  } finally { releaseProbes(); pi.mockRestore(); agy.mockRestore(); }
 });
 afterAll(async () => { await server?.close(); vi.unstubAllEnvs(); await rm(state.directory, { recursive: true, force: true }); });
+it("returns bootstrap while cold catalogs warm, then serves the probed models directly", async () => {
+  expect(coldBackends).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: "pi", available: false, models: [] }),
+    expect.objectContaining({ id: "agy", available: false, models: [] }),
+  ]));
+  for (const backend of ["pi", "agy"]) {
+    const response = await server.app.inject({ url: `/api/backends/${backend}`, headers: headers() });
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ id: backend, available: true, models: expect.arrayContaining([expect.objectContaining({ isDefault: true })]) });
+  }
+});
+it("caches fingerprinted assets long-term and revalidates the SPA document", async () => {
+  const asset = await server.app.inject({ url: "/assets/app-C0dex123.js", headers: appHost });
+  expect(asset.statusCode).toBe(200);
+  expect(asset.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+  const plain = await server.app.inject({ url: "/assets/plain.js", headers: appHost });
+  expect(plain.statusCode).toBe(200);
+  expect(plain.headers["cache-control"]).not.toContain("immutable");
+  for (const url of ["/", "/index.html", "/sessions/example"]) {
+    const requestHeaders = { ...appHost, accept: "text/html" };
+    const document = await server.app.inject({ url, headers: requestHeaders });
+    expect(document.statusCode).toBe(200);
+    expect(document.headers["cache-control"]).toBe("no-cache");
+    expect(document.body).toContain("<title>App</title>");
+    const unchanged = await server.app.inject({ url, headers: { ...requestHeaders, "if-none-match": document.headers.etag } });
+    expect(unchanged.statusCode).toBe(304);
+    expect(unchanged.headers["cache-control"]).toBe("no-cache");
+  }
+});
 it("refreshes only the requested backend and exposes its native default model", async () => {
   const piProbe = vi.spyOn(server.adapter.pi, "describe").mockImplementation(() => new Promise(() => {}));
   const agyProbe = vi.spyOn(server.adapter.agy!, "describe");

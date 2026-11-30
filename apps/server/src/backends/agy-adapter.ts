@@ -7,6 +7,7 @@ import type {
 import { AppError } from "../infra/app-error.js";
 import { imageMimeFromName } from "../persistence/attachment-store.js";
 import { AgyProcess, agyQuery } from "./agy-process.js";
+import { BackendCatalog } from "./backend-catalog.js";
 import { FileSessionStore } from "./file-session-store.js";
 
 interface SavedSession { thread: SessionThread; settings: SessionSettings; nativeId?: string; threadSource: string; archived: boolean }
@@ -46,8 +47,7 @@ export class AgyAdapter extends EventEmitter {
   private readonly sessionStore: FileSessionStore<SavedSession>;
   private readonly records: Map<string, SavedSession>;
   private live = new Map<string, LiveSession>();
-  private probePromise?: Promise<BackendOption>;
-  private catalog?: { at: number; value: BackendOption };
+  private readonly catalog = new BackendCatalog("agy", () => this.probe());
   private disposed = false;
   constructor(private readonly directory: string, private readonly command = "agy") {
     super();
@@ -58,23 +58,17 @@ export class AgyAdapter extends EventEmitter {
     });
     this.records = this.sessionStore.load(migrateLegacyToolFailures);
   }
-  async describe(refresh = false): Promise<BackendOption> {
-    if (!refresh && this.catalog && Date.now() - this.catalog.at < 30_000) return this.catalog.value;
-    this.probePromise ??= this.probe().finally(() => { this.probePromise = undefined; });
-    return this.probePromise;
-  }
+  describe(refresh = false): Promise<BackendOption> { return this.catalog.describe(refresh); }
+  describeForBootstrap(): BackendOption { return this.catalog.describeForBootstrap(); }
   private async probe(): Promise<BackendOption> {
-    try {
-      const [list, current] = await Promise.all([agyQuery(this.command, this.directory, ["models"]), agyQuery(this.command, this.directory, ["-p", "/model"])]);
-      const models: ModelOption[] = (list?.models ?? []).filter((m: any) => typeof m.id === "string" && m.id).map((m: any) => ({
-        id: m.id, model: m.id, displayName: m.label ?? m.id, description: "agy CLI", isDefault: m.id === current?.id,
-        defaultReasoning: "default", supportedReasoning: [{ effort: "default", description: "使用 agy 模型默认 effort" }],
-        serviceTiers: [], defaultServiceTier: null, inputModalities: ["text"],
-      }));
-      const value: BackendOption = { id: "agy", name: "agy", models, available: models.length > 0,
-        ...(!models.length ? { message: "agy 尚无可用模型，请先在服务所在机器登录 agy。" } : {}) };
-      this.catalog = { at: Date.now(), value }; return value;
-    } catch (error) { this.catalog = undefined; return { id: "agy", name: "agy", models: [], available: false, message: error instanceof Error ? error.message : "agy 不可用" }; }
+    const [list, current] = await Promise.all([agyQuery(this.command, this.directory, ["models"]), agyQuery(this.command, this.directory, ["-p", "/model"])]);
+    const models: ModelOption[] = (list?.models ?? []).filter((m: any) => typeof m.id === "string" && m.id).map((m: any) => ({
+      id: m.id, model: m.id, displayName: m.label ?? m.id, description: "agy CLI", isDefault: m.id === current?.id,
+      defaultReasoning: "default", supportedReasoning: [{ effort: "default", description: "使用 agy 模型默认 effort" }],
+      serviceTiers: [], defaultServiceTier: null, inputModalities: ["text"],
+    }));
+    return { id: "agy", name: "agy", models, available: models.length > 0,
+      ...(!models.length ? { message: "agy 尚无可用模型，请先在服务所在机器登录 agy。" } : {}) };
   }
   private require(id: string) { const saved = this.records.get(id); if (!saved) throw Object.assign(new Error("agy session not found"), { statusCode: 404 }); return saved; }
   private publish(event: AdapterEvent) { this.emit("event", structuredClone(event)); }

@@ -4,7 +4,7 @@ import { backendCatalogKey } from "./lib/backend-catalog";
 import { useAttachmentDrafts } from "./features/composer/attachment-drafts";
 import { removeSessionHistory } from "./features/session/session-history-cache";
 import { MachineMonitor } from "./components/MachineMonitor";
-import { sessionCreationDefaults, useComposerPreferences } from "./features/composer/composer-preferences";
+import { modelDefaultsForBackend, sessionCreationDefaults, useComposerPreferences } from "./features/composer/composer-preferences";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { List, SpinnerGap, TerminalWindow, Trash, WarningCircle, WifiSlash, X } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -172,16 +172,20 @@ export function App() {
       const target = sessionCreationProjectId(projectId, selected?.projectId, preferences?.lastProjectId, projects); if (!target) { addProject(); return; }
       // The selected backend validates its own configuration. Probing every CLI
       // here made even Codex creation wait for unrelated backend processes.
-      const catalogModels = models ?? client.getQueryData<BackendOption>(backendCatalogKey(backend))?.models
+      let catalogModels = models ?? client.getQueryData<BackendOption>(backendCatalogKey(backend))?.models
         ?? bootstrapData?.backends?.find((item) => item.id === backend)?.models
         ?? (backend === "codex" ? bootstrapData?.models : []) ?? [];
+      const composerPreferences = useComposerPreferences.getState();
+      const { defaultModel } = modelDefaultsForBackend(composerPreferences, backend);
+      if (backend !== "codex" && !models && defaultModel && !catalogModels.some((item) => item.id === defaultModel || item.model === defaultModel)) {
+        catalogModels = (await api<BackendOption>(`/api/backends/${backend}`)).models;
+      }
       const defaults = {
         ...(backend !== "codex" ? { model: null, reasoning: null, accessMode: "fullAccess", serviceTier: null } : {}),
-        ...sessionCreationDefaults(useComposerPreferences.getState(), catalogModels, backend),
+        ...sessionCreationDefaults(composerPreferences, catalogModels, backend),
       };
       const result = await api<SessionPayload & { summary: SessionSummary }>(sourceThreadId ? `/api/sessions/${sourceThreadId}/backend` : `/api/projects/${target}/sessions`, { method: sourceThreadId ? "PATCH" : "POST", body: JSON.stringify({ ...defaults, backend, clientRequestId: crypto.randomUUID() }) });
-      // The creation response already contains the empty session. Render it
-      // immediately while the regular history query synchronizes in background.
+      // Render the newly created session directly from the mutation response.
       client.setQueryData<SessionPayload>(["session", result.thread.id], { thread: result.thread, settings: result.settings, runtime: result.runtime, goal: result.goal });
       if (sourceThreadId) {
         const store = useAppStore.getState();

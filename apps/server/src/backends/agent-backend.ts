@@ -53,13 +53,16 @@ export class BackendRouter extends EventEmitter implements AgentBackend {
       models: this.codex.models, ...(!connected ? { message: "Codex 正在重连。" } : this.codex.requiresLogin ? { message: "请在服务所在机器完成 codex login。" } : {}) };
   }
   async describeBackend(backend: BackendId, refresh = false): Promise<BackendOption> {
-    if (backend === "pi") return this.pi.describe();
+    if (backend === "pi") return this.pi.describe(refresh);
     if (backend === "agy") return this.agy ? this.agy.describe(refresh) : { id: "agy", name: "agy", available: false, models: [], message: "agy 未配置。" };
     if (refresh && this.codex.connected) await this.codex.refreshModels();
     return this.describeCodex();
   }
   async describe(): Promise<BackendOption[]> {
     return Promise.all([this.describeBackend("codex"), this.describeBackend("pi"), ...(this.agy ? [this.describeBackend("agy")] : [])]);
+  }
+  describeForBootstrap(codexConnected = this.codex.connected): BackendOption[] {
+    return [this.describeCodex(codexConnected), this.pi.describeForBootstrap(), ...(this.agy ? [this.agy.describeForBootstrap()] : [])];
   }
   async start() { try { await this.codex.start(); } catch (error) { this.emit("warning", error); } }
   async stop() { this.pi.stop(); this.codex.stop(); await this.agy?.stop(); }
