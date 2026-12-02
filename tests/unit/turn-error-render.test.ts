@@ -4,6 +4,23 @@ import { describe, expect, it } from "vitest";
 import { Timeline } from "../../apps/web/src/components/Timeline";
 
 describe("Turn error rendering", () => {
+  it.each([
+    { status: "interrupted", label: "已中断", timeLabel: "中断于" },
+    { status: "failed", label: "执行失败", timeLabel: "结束于" },
+  ] as const)("labels a $status turn without an error record", ({ status, label, timeLabel }) => {
+    const html = renderToStaticMarkup(createElement(Timeline, {
+      threadId: "agy:session",
+      turns: [{ id: "turn", status, startedAt: 10, completedAt: 12, durationMs: null, items: [] }],
+      canFork: false,
+      cwd: "/tmp/project",
+      onFork: () => undefined,
+      onSideChat: () => undefined,
+    }));
+    expect(html).toContain(label);
+    expect(html).toContain(timeLabel);
+    expect(html).not.toContain("处理完成");
+  });
+
   it("shows the App Server message, retry state, code, HTTP status, and details", () => {
     const html = renderToStaticMarkup(createElement(Timeline, {
       threadId: "thread-1",

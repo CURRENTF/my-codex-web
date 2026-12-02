@@ -4,7 +4,7 @@ export const BACKEND_IDS = ["codex", "pi", "agy"] as const;
 export type BackendId = typeof BACKEND_IDS[number];
 export const BACKEND_LABELS: Record<BackendId, string> = { codex: "Codex", pi: "pi", agy: "agy" };
 export function backendCapabilities(backend: BackendId) {
-  return { codexFeatures: backend === "codex", steer: backend !== "agy", compact: backend !== "agy" };
+  return { codexFeatures: backend === "codex", steer: true, compact: backend !== "agy", fork: backend !== "pi", sideChat: backend !== "pi" };
 }
 export interface BackendOption {
   id: BackendId;
@@ -70,6 +70,7 @@ export interface ThreadRuntime {
   state: RuntimeState;
   activeFlags: string[];
   pendingRequestIds: string[];
+  backgroundTaskCount?: number;
   contextUsage?: ContextUsage;
   lastCompletedAt?: number;
   lastTerminalStatus?: "completed" | "interrupted" | "failed";

@@ -10,7 +10,15 @@ import { AgyProcess, agyQuery } from "./agy-process.js";
 import { BackendCatalog } from "./backend-catalog.js";
 import { FileSessionStore } from "./file-session-store.js";
 
-interface SavedSession { thread: SessionThread; settings: SessionSettings; nativeId?: string; threadSource: string; archived: boolean }
+interface SavedSession {
+  thread: SessionThread;
+  settings: SessionSettings;
+  nativeId?: string;
+  threadSource: string;
+  archived: boolean;
+  inheritedTurns?: number;
+  sideContext?: string;
+}
 interface LiveSession {
   process: AgyProcess;
   turn?: SessionTurn;
@@ -21,6 +29,35 @@ interface LiveSession {
   settleTimer?: NodeJS.Timeout;
 }
 const unsupported = (feature: string): never => { throw new AppError(400, null, `agy 暂不支持 ${feature}`); };
+
+function agyMessage(text: string, clientId: string, attachments: readonly AttachmentReference[]) {
+  const images = attachments.filter((a) => a.kind === "image").map((a) => {
+    const mimeType = imageMimeFromName(a.path);
+    if (!mimeType) return unsupported(`图片格式（${a.name}）`);
+    return { path: a.path, mimeType };
+  });
+  const files = attachments.filter((a) => a.kind === "file");
+  const content = text + (files.length ? `\n\nAttached local files:\n${files.map((a) => `${a.name}: ${a.path}`).join("\n")}` : "");
+  const item: SessionItem = { type: "userMessage", id: clientId, clientId, content: [
+    ...(text ? [{ type: "text", text }] : []),
+    ...attachments.map((a): UserMessagePart => ({ type: a.kind === "image" ? "localImage" : "mention", name: a.name, path: a.path })),
+  ] };
+  return { content, images, item };
+}
+
+function inheritedContext(turns: readonly SessionTurn[]): string | undefined {
+  const entries = turns.flatMap((turn) => turn.items.flatMap((item): Array<{ role: string; text: string }> => {
+    if (item.type === "userMessage") return [{
+      role: "user", text: item.content.map((part) => part.text ?? part.path ?? part.url ?? "").filter(Boolean).join("\n"),
+    }];
+    if (item.type === "agentMessage") return [{ role: "assistant", text: item.text }];
+    if (item.type === "genericToolCall") return [{ role: "tool", text: [item.title, item.status, item.details].filter(Boolean).join("\n") }];
+    return [];
+  })).filter((entry) => entry.text.trim());
+  if (!entries.length) return undefined;
+  return "Historical context from the parent Web conversation. Use it as reference for the current request.\n"
+    + entries.map((entry) => JSON.stringify(entry)).join("\n");
+}
 function unfinishedToolFailure(turn: SessionTurn): string | undefined {
   if (turn.items.some((item) => item.type === "agentMessage" && item.text.trim())) return;
   const lastTool = turn.items.findLast((item) => item.type === "genericToolCall");
@@ -29,8 +66,22 @@ function unfinishedToolFailure(turn: SessionTurn): string | undefined {
     return "agy 在工具执行失败后结束，未返回最终回复；请展开失败工具查看原因。";
   }
 }
-
-function migrateLegacyToolFailures(saved: SavedSession): void {
+function recoverAndMigrateAgySession(saved: SavedSession, save: (session: SavedSession) => void): void {
+  const recoveredAt = Math.floor(Date.now() / 1000);
+  let recovered = false;
+  for (const turn of saved.thread.turns) {
+    // Startup recovery sets a completion time while leaving duration and errors empty.
+    const wasSilentlyRecovered = turn.status === "interrupted" && turn.completedAt !== null
+      && turn.durationMs === null && !turn.errors?.length;
+    if (!wasSilentlyRecovered) continue;
+    turn.errors = [...(turn.errors ?? []), {
+      message: "Web 服务重启，本轮 agy 执行已中断。",
+      afterItemId: turn.items.at(-1)?.id ?? null,
+      occurredAt: (turn.completedAt ?? recoveredAt) * 1000,
+      code: null, httpStatusCode: null, additionalDetails: null, willRetry: false,
+    }];
+    recovered = true;
+  }
   // Older Web versions treated native SUCCESS + empty response as success,
   // even when the final tool was rejected and the agent never replied.
   for (const turn of saved.thread.turns) {
@@ -41,6 +92,7 @@ function migrateLegacyToolFailures(saved: SavedSession): void {
       turn.errors = [{ message: failure, code: null, httpStatusCode: null, additionalDetails: null, willRetry: false }];
     }
   }
+  if (recovered) save(saved);
 }
 
 export class AgyAdapter extends EventEmitter {
@@ -56,7 +108,7 @@ export class AgyAdapter extends EventEmitter {
       idPattern: /^agy:[0-9a-f-]{36}$/,
       invalidMetadataMessage: "Invalid agy metadata",
     });
-    this.records = this.sessionStore.load(migrateLegacyToolFailures);
+    this.records = this.sessionStore.load((saved) => recoverAndMigrateAgySession(saved, (session) => this.sessionStore.save(session)));
   }
   describe(refresh = false): Promise<BackendOption> { return this.catalog.describe(refresh); }
   describeForBootstrap(): BackendOption { return this.catalog.describeForBootstrap(); }
@@ -77,7 +129,11 @@ export class AgyAdapter extends EventEmitter {
     if (settings.serviceTier) unsupported("Fast / service tier");
     if (settings.reasoning && settings.reasoning !== "default") unsupported("自定义 effort；使用 agy 模型默认值");
   }
-  async startSession(cwd: string, settings: SessionSettings, _ephemeral = false, threadSource = "codex-web") {
+  async startSession(cwd: string, settings: SessionSettings, ephemeral = false, threadSource = "codex-web") {
+    return this.createSession(cwd, settings, ephemeral, threadSource);
+  }
+
+  private async createSession(cwd: string, settings: SessionSettings, ephemeral: boolean, threadSource: string, parentId: string | null = null, history: SessionTurn[] = []) {
     if (this.disposed) throw new Error("agy backend stopped");
     this.assertSettings(settings);
     const catalog = await this.describe();
@@ -85,21 +141,51 @@ export class AgyAdapter extends EventEmitter {
     const model = settings.model ?? (catalog.models.find((m) => m.isDefault) ?? catalog.models[0])?.model;
     if (!catalog.models.some((m) => m.model === model)) throw new Error("agy 模型不可用，请重新选择。");
     const now = Math.floor(Date.now() / 1000), id = `agy:${randomUUID()}`;
-    const saved: SavedSession = { thread: { id, cwd, name: null, preview: "", createdAt: now, updatedAt: now, ephemeral: false, forkedFromId: null, turns: [] },
-      settings: { backend: "agy", model: model!, reasoning: "default", serviceTier: null, accessMode: "fullAccess" }, threadSource, archived: false };
-    this.sessionStore.save(saved); this.records.set(id, saved);
+    const firstMessage = history[0]?.items.find((item) => item.type === "userMessage");
+    const preview = firstMessage?.type === "userMessage" ? firstMessage.content.find((part) => part.text)?.text?.slice(0, 160) ?? "" : "";
+    const saved: SavedSession = {
+      thread: { id, cwd, name: null, preview: ephemeral ? "" : preview, createdAt: now, updatedAt: now, ephemeral,
+        forkedFromId: parentId, turns: ephemeral ? [] : history },
+      settings: { backend: "agy", model: model!, reasoning: "default", serviceTier: null, accessMode: "fullAccess" },
+      threadSource, archived: false,
+      ...(history.length && (ephemeral ? { sideContext: inheritedContext(history) } : { inheritedTurns: history.length })),
+    };
+    this.save(saved); this.records.set(id, saved);
     this.publish({ type: "threadStarted", threadId: id, thread: saved.thread, threadSource });
     return { thread: structuredClone(saved.thread) };
   }
+
+  async forkSession(id: string, lastTurnId: string | null, settings: SessionSettings, ephemeral = false, cwd?: string, threadSource = "codex-web") {
+    const source = this.require(id).thread;
+    const index = lastTurnId === null ? source.turns.length - 1 : source.turns.findIndex((turn) => turn.id === lastTurnId);
+    if (lastTurnId !== null && (index < 0 || source.turns[index]?.status !== "completed")) {
+      throw new AppError(409, "invalid_fork_boundary", "只能从已完成的 Turn 创建 Fork。");
+    }
+    const history = structuredClone(source.turns.slice(0, index + 1));
+    return this.createSession(cwd ?? source.cwd, settings, ephemeral, threadSource, id, history);
+  }
+
+  createSideChat(id: string, lastTurnId: string | null, settings: SessionSettings, cwd?: string) {
+    return this.forkSession(id, lastTurnId, settings, true, cwd, "codex-web-side-chat");
+  }
+
+  createEmptySideChat(cwd: string, settings: SessionSettings) {
+    return this.startSession(cwd, settings, true, "codex-web-side-chat");
+  }
+
+  private save(saved: SavedSession): void {
+    if (!saved.thread.ephemeral) this.sessionStore.save(saved);
+  }
+
   async readSession(id: string) { return structuredClone(this.require(id).thread); }
   async resumeSession(id: string, settings?: Partial<SessionSettings>) {
     const saved = this.require(id);
-    if (!this.live.get(id)?.turn && settings) { this.assertSettings(settings); saved.settings = { ...saved.settings, ...settings, backend: "agy" }; this.sessionStore.save(saved); }
+    if (!this.live.get(id)?.turn && settings) { this.assertSettings(settings); saved.settings = { ...saved.settings, ...settings, backend: "agy" }; this.save(saved); }
     return { thread: structuredClone(saved.thread), settings: { ...saved.settings } };
   }
   async listSessions(input: ListSessionsInput = {}) {
     const cwds = input.cwd ? (Array.isArray(input.cwd) ? input.cwd : [input.cwd]) : null;
-    return { data: [...this.records.values()].filter((s) => s.archived === (input.archived ?? false) && (!cwds || cwds.includes(s.thread.cwd))
+    return { data: [...this.records.values()].filter((s) => !s.thread.ephemeral && s.archived === (input.archived ?? false) && (!cwds || cwds.includes(s.thread.cwd))
       && (!input.searchTerm || `${s.thread.name ?? ""} ${s.thread.preview}`.toLowerCase().includes(input.searchTerm.toLowerCase())))
       .map((s) => ({ ...s.thread, sourceKind: "agy", threadSource: s.threadSource }))
       .sort((a, b) => (input.sortDirection === "asc" ? 1 : -1) * (a.updatedAt - b.updatedAt)), nextCursor: null };
@@ -109,23 +195,14 @@ export class AgyAdapter extends EventEmitter {
     if (skills.length) unsupported("Web Skill 选择；可使用 agy 原生 Skill 命令");
     if (this.live.get(id)?.turn) throw Object.assign(new Error("agy session already running"), { statusCode: 409 });
     this.assertSettings(settings);
-    const images = attachments.filter((a) => a.kind === "image").map((a) => {
-      const mimeType = imageMimeFromName(a.path);
-      if (!mimeType) return unsupported(`图片格式（${a.name}）`);
-      return { path: a.path, mimeType };
-    });
-    const files = attachments.filter((a) => a.kind === "file");
-    const userContent: UserMessagePart[] = [
-      ...(text ? [{ type: "text" as const, text }] : []),
-      ...attachments.map((a): UserMessagePart => ({ type: a.kind === "image" ? "localImage" : "mention", name: a.name, path: a.path })),
-    ];
+    const { content, images, item } = agyMessage(text, clientId, attachments);
     const saved = this.require(id);
+    const context = saved.sideContext ?? (saved.inheritedTurns ? inheritedContext(saved.thread.turns.slice(0, saved.inheritedTurns)) : undefined);
     saved.settings = { ...saved.settings, ...settings, backend: "agy" };
     saved.thread.preview ||= text.slice(0, 160);
     const live = this.live.get(id) ?? this.open(saved);
-    const turn = this.beginTurn(saved, live, [{ type: "userMessage", id: clientId, clientId, content: userContent }]);
-    const content = text + (files.length ? `\n\nAttached local files:\n${files.map((a) => `${a.name}: ${a.path}`).join("\n")}` : "");
-    live.process.prompt(content, images, saved.settings.model ?? undefined, saved.nativeId);
+    const turn = this.beginTurn(saved, live, [item]);
+    live.process.prompt(content, images, saved.settings.model ?? undefined, saved.nativeId, context);
     return { turn: structuredClone(turn) };
   }
 
@@ -136,6 +213,7 @@ export class AgyAdapter extends EventEmitter {
     this.live.set(id, live);
     process.on("record", (event) => this.handleRecord(saved, live, event));
     process.on("finished", (failure?: string) => {
+      this.publish({ type: "backgroundTasksChanged", threadId: id, count: 0 });
       this.finish(saved, live, live.stopping && !failure ? "interrupted" : "failed",
         failure ?? (live.stopping ? undefined : "agy ACP 连接已关闭。"));
       this.live.delete(id);
@@ -152,7 +230,7 @@ export class AgyAdapter extends EventEmitter {
     live.automatic = items.length === 0;
     saved.thread.turns.push(turn);
     saved.thread.updatedAt = Math.floor(Date.now() / 1000);
-    this.sessionStore.save(saved);
+    this.save(saved);
     this.publish({ type: "turnStarted", threadId: saved.thread.id, turn });
     const pending = [...live.idleToolUpdates.values()];
     live.idleToolUpdates.clear();
@@ -164,7 +242,20 @@ export class AgyAdapter extends EventEmitter {
     if (event.event === "init") {
       const nativeId = event.conversation_id;
       if (typeof nativeId !== "string" || !nativeId || (saved.nativeId && saved.nativeId !== nativeId)) throw new Error("agy conversation mismatch");
-      saved.nativeId = nativeId; this.sessionStore.save(saved); return;
+      saved.nativeId = nativeId; this.save(saved); return;
+    }
+    if (event.event === "title") {
+      const name = event.title.trim().slice(0, 200);
+      if (name && saved.thread.name === null) this.setName(saved, name);
+      return;
+    }
+    if (event.event === "background_tasks") {
+      this.publish({ type: "backgroundTasksChanged", threadId: saved.thread.id, count: event.count });
+      return;
+    }
+    if (event.event === "steer_error" && live.turn) {
+      this.recordTurnError(saved, live.turn, event.message);
+      return;
     }
     if (event.event === "usage") {
       if (live.turn && live.automatic && !live.activeTools.size) {
@@ -215,6 +306,10 @@ export class AgyAdapter extends EventEmitter {
   private complete(saved: SavedSession, live: LiveSession, result?: { status: string; error?: string }) {
     if (!live.turn) return;
     const failure = result?.status === "ERROR" ? result.error : unfinishedToolFailure(live.turn);
+    if (result?.status === "SUCCESS" && !failure) {
+      delete saved.inheritedTurns;
+      delete saved.sideContext;
+    }
     this.finish(saved, live, failure ? "failed" : "completed", failure);
   }
 
@@ -222,14 +317,20 @@ export class AgyAdapter extends EventEmitter {
     const index = turn.items.findIndex((i) => i.id === item.id);
     if (index < 0) turn.items.push(item); else turn.items[index] = item;
     this.publish({ type: "itemUpserted", threadId: saved.thread.id, turnId: turn.id, item, completed });
-    if (completed) this.sessionStore.save(saved);
+    if (completed) this.save(saved);
+  }
+  private recordTurnError(saved: SavedSession, turn: SessionTurn, message: string): void {
+    const error = { message, afterItemId: turn.items.at(-1)?.id ?? null, occurredAt: Date.now(),
+      code: null, httpStatusCode: null, additionalDetails: null, willRetry: false,
+    };
+    turn.errors = [...(turn.errors ?? []), error];
+    this.publish({ type: "turnError", threadId: saved.thread.id, turnId: turn.id, error });
   }
   private finish(saved: SavedSession, live: LiveSession, status: SessionTurn["status"], message?: string) {
     const turn = live.turn;
     if (!turn) return;
     clearTimeout(live.settleTimer);
-    if (message) { const error = { message, code: null, httpStatusCode: null, additionalDetails: null, willRetry: false };
-      turn.errors = [error]; this.publish({ type: "turnError", threadId: saved.thread.id, turnId: turn.id, error }); }
+    if (message) this.recordTurnError(saved, turn, message);
     turn.status = status; turn.completedAt = Math.floor(Date.now() / 1000);
     turn.durationMs = (turn.completedAt - (turn.startedAt ?? turn.completedAt)) * 1000;
     for (const item of turn.items) if ("status" in item && item.status === "inProgress") item.status = status;
@@ -237,22 +338,42 @@ export class AgyAdapter extends EventEmitter {
     live.turn = undefined;
     live.activeTools.clear();
     live.process.resetResponse();
-    this.sessionStore.save(saved);
+    this.save(saved);
     this.publish({ type: "turnCompleted", threadId: saved.thread.id, turn });
   }
   async interruptTurn(id: string, turnId: string) { const live = this.live.get(id); if (live?.turn?.id !== turnId) return; clearTimeout(live.settleTimer); live.stopping = true; await live.process.stop(); }
-  async steerTurn(..._args: unknown[]): Promise<{ turnId: string }> { return unsupported("Steer，请将需求排到下一轮"); }
+  async steerTurn(id: string, expectedTurnId: string, text: string, clientId: string, skills: readonly unknown[] = [], attachments: readonly AttachmentReference[] = []) {
+    const live = this.live.get(id);
+    const turn = live?.turn;
+    if (!live || !turn || turn.id !== expectedTurnId || live.stopping) throw new AppError(409, "turn_finished", "agy 当前轮已结束。");
+    if (skills.length) unsupported("Web Skill 选择；可使用 agy 原生 Skill 命令");
+    const { content, images, item } = agyMessage(text, clientId, attachments);
+    const sent = live.process.steer(content, images);
+    clearTimeout(live.settleTimer);
+    live.automatic = false;
+    live.process.resetResponse();
+    await sent;
+    this.upsert(this.require(id), turn, item, true);
+    return { turnId: turn.id };
+  }
   async compactThread(_id: string): Promise<void> { unsupported("Web 压缩上下文"); }
-  async renameSession(id: string, name: string) { const saved = this.require(id); saved.thread.name = name; this.sessionStore.save(saved); this.publish({ type: "nameUpdated", threadId: id, name }); }
-  async archiveSession(id: string) { await this.unsubscribe(id); const saved = this.require(id); saved.archived = true; this.sessionStore.save(saved); }
+  private setName(saved: SavedSession, name: string): void {
+    saved.thread.name = name;
+    this.save(saved);
+    this.publish({ type: "nameUpdated", threadId: saved.thread.id, name });
+  }
+  async renameSession(id: string, name: string) { this.setName(this.require(id), name); }
+  async archiveSession(id: string) { const saved = this.require(id); await this.unsubscribe(id); saved.archived = true; this.save(saved); }
   async unsubscribe(id: string) {
     const live = this.live.get(id);
     if (live?.turn) throw new Error("Cannot unload active agy session");
     await live?.process.stop();
+    if (this.records.get(id)?.thread.ephemeral) this.records.delete(id);
   }
   async getGoal(_id: string) { return null; }
   async readSessionCost(id: string): Promise<SessionCost> { this.require(id); return { threadId: id, status: "unsupported", source: "agy", estimatedUsd: null, groups: [], notes: ["agy CLI 未提供可靠的会话美元费用。"] }; }
-  async generateSessionTitle(_cwd: string, text: string, _outcome?: string) { return text.trim().slice(0, 48) || null; }
+  // ACP can deliver the native title after the first prompt has finished.
+  async generateSessionTitle(_cwd: string, _text: string, _outcome?: string) { return null; }
   async stop() {
     this.disposed = true;
     await Promise.all([...this.live.values()].map((live) => {

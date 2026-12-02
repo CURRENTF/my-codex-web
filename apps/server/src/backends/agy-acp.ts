@@ -1,5 +1,6 @@
 import { createReadStream } from "node:fs";
 import type { Writable } from "node:stream";
+import { AppError } from "../infra/app-error.js";
 
 export interface AgyImage {
   path: string;
@@ -7,25 +8,38 @@ export interface AgyImage {
 }
 
 interface PendingRequest {
-  id: number;
   resolve: (value: any) => void;
   reject: (error: Error) => void;
 }
+
+type PromptResult = { status: "SUCCESS" | "ERROR"; error?: string };
 
 interface ToolStep {
   index: number;
   name?: string;
   parameters?: unknown;
   output?: unknown;
+  backgroundTimer?: NodeJS.Timeout;
+  backgroundRunning?: boolean;
 }
 
 const toolStates: Record<string, string> = { completed: "DONE", failed: "ERROR", cancelled: "CANCELLED" };
 
+// Some ACP readers treat Unicode line separators as record delimiters.
+function jsonForWire(value: unknown): string {
+  return JSON.stringify(value).replaceAll("\u2028", "\\u2028").replaceAll("\u2029", "\\u2029");
+}
+
 /** Keep one ACP session subscribed across explicit prompts and native wake-ups. */
 export class AgyAcpSession {
   private nextRequest = 0;
-  private pending?: PendingRequest;
+  private pending = new Map<number, PendingRequest>();
+  private outstandingPrompts = new Set<number>();
+  private promptResult?: { id: number; result: PromptResult };
+  private writes = Promise.resolve();
+  private writing = false;
   private sessionId?: string;
+  private ready = false;
   private supportsImages = false;
   private model?: string;
   private closed = false;
@@ -40,6 +54,8 @@ export class AgyAcpSession {
     this.supportsImages = handshake.agentCapabilities?.promptCapabilities?.image === true;
 
     const workspace = { cwd: this.cwd, mcpServers: [] };
+    // A resumed session can publish metadata before the RPC reply arrives.
+    this.sessionId = nativeId;
     const session = nativeId
       ? await this.request("session/resume", { ...workspace, sessionId: nativeId })
       : await this.request("session/new", workspace);
@@ -53,19 +69,52 @@ export class AgyAcpSession {
     return sessionId;
   }
 
-  async prompt(content: string, images: readonly AgyImage[], model?: string, nativeId?: string): Promise<void> {
+  async prompt(content: string, images: readonly AgyImage[], model?: string, nativeId?: string, context?: string): Promise<void> {
+    this.ready = false;
     const sessionId = this.sessionId ?? await this.open(nativeId);
     if (images.length && !this.supportsImages) throw new Error("当前 agy CLI 的 ACP 接口不支持图片，请更新 agy。");
     if (model && model !== this.model) {
       await this.request("session/set_config_option", { sessionId, configId: "model", value: model });
       this.model = model;
     }
-    const result = await this.request("session/prompt", { sessionId }, (id) => this.writePrompt(id, sessionId, content, images));
-    const stopReason = result.stopReason;
-    const success = stopReason === "end_turn" || stopReason === "stop_sequence";
-    this.publish({ event: "result", result: { status: success ? "SUCCESS" : "ERROR",
-      ...(!success ? { error: `agy 轮次提前结束（${stopReason ?? "unknown"}）。` } : {}),
-    } });
+    this.ready = true;
+    await this.submitPrompt(sessionId, content, images, false, context);
+  }
+
+  steer(content: string, images: readonly AgyImage[]): Promise<void> {
+    if (!this.ready || !this.sessionId || this.closed) {
+      throw new AppError(409, "agy_prompt_not_ready", "agy 正在准备会话，请稍后追加消息。");
+    }
+    if (images.length && !this.supportsImages) throw new AppError(400, null, "当前 agy CLI 的 ACP 接口不支持图片，请更新 agy。");
+    return this.submitPrompt(this.sessionId, content, images, true);
+  }
+
+  private submitPrompt(sessionId: string, content: string, images: readonly AgyImage[], steering: boolean, context?: string) {
+    const { id, sent, reply } = this.dispatch((id) => this.writePrompt(id, sessionId, content, images, context));
+    this.outstandingPrompts.add(id);
+    void reply.then((response) => {
+      const stopReason = response.stopReason;
+      this.rememberPromptResult(id, stopReason === "end_turn" || stopReason === "stop_sequence"
+        ? { status: "SUCCESS" }
+        : { status: "ERROR", error: `agy 轮次提前结束（${stopReason ?? "unknown"}）。` });
+    }, (error: Error) => {
+      if (this.closed) return;
+      if (steering && (this.outstandingPrompts.size > 1 || this.promptResult)) {
+        this.publish({ event: "steer_error", message: error.message });
+      } else this.rememberPromptResult(id, { status: "ERROR", error: error.message });
+    }).finally(() => {
+      this.outstandingPrompts.delete(id);
+      // agy completes the displaced RPC when it accepts a steer. The newest RPC owns the remaining work.
+      if (this.closed || this.outstandingPrompts.size || !this.promptResult) return;
+      const { result } = this.promptResult;
+      this.promptResult = undefined;
+      this.publish({ event: "result", result });
+    });
+    return sent;
+  }
+
+  private rememberPromptResult(id: number, result: PromptResult): void {
+    if (!this.promptResult || id > this.promptResult.id) this.promptResult = { id, result };
   }
 
   receive(record: any): void {
@@ -75,15 +124,15 @@ export class AgyAcpSession {
         const answer = record.method === "session/request_permission"
           ? { result: { outcome: { outcome: "cancelled" } } }
           : { error: { code: -32601, message: "Method not supported" } };
-        this.input.write(`${JSON.stringify({ jsonrpc: "2.0", id: record.id, ...answer })}\n`);
+        void this.enqueueWrite(() => this.write(`${jsonForWire({ jsonrpc: "2.0", id: record.id, ...answer })}\n`)).catch(() => undefined);
       } else if (record.method === "session/update" && record.params?.sessionId === this.sessionId) {
         this.update(record.params.update);
       }
       return;
     }
-    if (!this.pending || this.pending.id !== record.id) return;
-    const pending = this.pending;
-    this.pending = undefined;
+    const pending = this.pending.get(record.id);
+    if (!pending) return;
+    this.pending.delete(record.id);
     if (record.error) {
       const message = typeof record.error.message === "string" ? record.error.message.slice(0, 500) : "请求失败";
       pending.reject(new Error(`agy ACP：${message}`));
@@ -94,38 +143,62 @@ export class AgyAcpSession {
 
   shutdown(): void {
     this.close();
-    if (!this.sessionId || !this.input.writable) return;
-    this.input.write(`${JSON.stringify({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: this.sessionId } })}\n`);
+    if (!this.sessionId || !this.input.writable || this.writing) return;
+    this.input.write(`${jsonForWire({ jsonrpc: "2.0", method: "session/cancel", params: { sessionId: this.sessionId } })}\n`);
   }
 
   close(): void {
     this.closed = true;
-    this.pending?.reject(new Error("agy ACP 连接已关闭。"));
-    this.pending = undefined;
+    for (const pending of this.pending.values()) pending.reject(new Error("agy ACP 连接已关闭。"));
+    this.pending.clear();
+    for (const tool of this.tools.values()) clearTimeout(tool.backgroundTimer);
+    this.tools.clear();
   }
 
-  private request(method: string, params: Record<string, unknown>, send?: (id: number) => Promise<void>): Promise<any> {
-    if (this.closed) return Promise.reject(new Error("agy ACP 连接已关闭。"));
+  private request(method: string, params: Record<string, unknown>): Promise<any> {
+    return this.dispatch((id) => this.write(`${jsonForWire({ jsonrpc: "2.0", id, method, params })}\n`)).reply;
+  }
+
+  private dispatch(send: (id: number) => Promise<void>) {
+    if (this.closed) throw new Error("agy ACP 连接已关闭。");
     const id = ++this.nextRequest;
-    const reply = new Promise<any>((resolve, reject) => { this.pending = { id, resolve, reject }; });
-    const write = send ? send(id) : this.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
-    return Promise.all([reply, write]).then(([result]) => result);
+    const response = new Promise<any>((resolve, reject) => { this.pending.set(id, { resolve, reject }); });
+    const sent = this.enqueueWrite(() => send(id)).catch((error) => {
+      this.pending.delete(id);
+      throw error;
+    });
+    return { id, sent, reply: Promise.all([response, sent]).then(([result]) => result) };
+  }
+
+  private enqueueWrite(write: () => Promise<void>): Promise<void> {
+    const sent = this.writes.then(async () => {
+      if (this.closed) throw new Error("agy ACP 连接已关闭。");
+      this.writing = true;
+      try { await write(); }
+      finally { this.writing = false; }
+    });
+    this.writes = sent.catch(() => undefined);
+    return sent;
   }
 
   private write(data: string): Promise<void> {
     return new Promise((resolve, reject) => this.input.write(data, (error) => error ? reject(error) : resolve()));
   }
 
-  private async writePrompt(id: number, sessionId: string, content: string, images: readonly AgyImage[]): Promise<void> {
+  private async writePrompt(id: number, sessionId: string, content: string, images: readonly AgyImage[], context?: string): Promise<void> {
+    const prompt = [
+      ...(content ? [{ type: "text", text: content }] : []),
+      ...(context ? [{ type: "resource", resource: { uri: "urn:codex-web:conversation-history", mimeType: "text/plain", text: context } }] : []),
+    ];
     if (!images.length) {
-      await this.write(`${JSON.stringify({ jsonrpc: "2.0", id, method: "session/prompt",
-        params: { sessionId, prompt: [{ type: "text", text: content }] },
+      await this.write(`${jsonForWire({ jsonrpc: "2.0", id, method: "session/prompt",
+        params: { sessionId, prompt },
       })}\n`);
       return;
     }
     // ACP expects one JSON line. Stream the image bytes to avoid holding all attachments in memory.
-    await this.write(`{"jsonrpc":"2.0","id":${id},"method":"session/prompt","params":{"sessionId":${JSON.stringify(sessionId)},"prompt":[`);
-    if (content) await this.write(`${JSON.stringify({ type: "text", text: content })},`);
+    await this.write(`{"jsonrpc":"2.0","id":${id},"method":"session/prompt","params":{"sessionId":${jsonForWire(sessionId)},"prompt":[`);
+    if (prompt.length) await this.write(`${prompt.map(jsonForWire).join(",")},`);
     for (const [index, image] of images.entries()) {
       await this.write(`${index ? "," : ""}{"type":"image","mimeType":${JSON.stringify(image.mimeType)},"data":"`);
       for await (const chunk of createReadStream(image.path, { encoding: "base64" })) await this.write(chunk);
@@ -135,6 +208,10 @@ export class AgyAcpSession {
   }
 
   private update(update: any): void {
+    if (update?.sessionUpdate === "session_info_update" && typeof update.title === "string") {
+      this.publish({ event: "title", title: update.title });
+      return;
+    }
     if (update?.sessionUpdate === "usage_update") {
       this.publish({ event: "usage" });
       return;
@@ -167,6 +244,26 @@ export class AgyAcpSession {
     this.publish({ event: "step_update", step_update: { step_type: "tool", step_index: tool.index, state,
       tool_info: { name: tool.name, parameters: tool.parameters, output: tool.output },
     } });
-    if (state !== "ACTIVE") this.tools.delete(update.toolCallId);
+    if (state !== "ACTIVE") {
+      clearTimeout(tool.backgroundTimer);
+      this.tools.delete(update.toolCallId);
+      if (tool.backgroundRunning) this.publishBackgroundTasks();
+    } else if (update.status === "in_progress" && !tool.backgroundRunning && !tool.backgroundTimer) {
+      const input = update.rawInput ?? update.args;
+      const waitMs = input?.WaitMsBeforeAsync;
+      if (input?.Blocking === true || (!Number.isFinite(waitMs) && input?.IsDaemon !== true)) return;
+      // The tool is foreground until its requested wait expires.
+      tool.backgroundTimer = setTimeout(() => {
+        tool.backgroundTimer = undefined;
+        tool.backgroundRunning = true;
+        this.publishBackgroundTasks();
+      }, Number.isFinite(waitMs) ? Math.max(0, Math.min(waitMs, 10_000)) : 0);
+      tool.backgroundTimer.unref();
+    }
+  }
+
+  private publishBackgroundTasks(): void {
+    const count = [...this.tools.values()].filter((tool) => tool.backgroundRunning).length;
+    this.publish({ event: "background_tasks", count });
   }
 }

@@ -240,7 +240,8 @@ export class SessionRecovery {
     this.sessionSettings.settings.set(thread.id, recovery.settings);
     this.snapshots.sessionSnapshots.set(thread.id, thread);
     try {
-      if (applyGoalPolicy) {
+      const backend = sessionBackend(thread.id);
+      if (applyGoalPolicy && backend === "codex") {
         if (recovery.inheritGoal) {
           const goal = await this.adapter.getGoal(recovery.parentThreadId);
           if (goal) await this.adapter.setGoal({ threadId: thread.id, objective: goal.objective, status: goal.status, tokenBudget: goal.tokenBudget });
@@ -251,7 +252,7 @@ export class SessionRecovery {
       const now = Date.now();
       this.repositories.upsertProjectSession({
         thread_id: thread.id, project_id: recovery.projectId,
-        cwd_snapshot: thread.cwd, source_kind: "appServer", origin: "forked",
+        cwd_snapshot: thread.cwd, source_kind: backend === "codex" ? "appServer" : backend, origin: "forked",
         parent_thread_id: recovery.parentThreadId, fork_turn_id: recovery.lastTurnId, added_at: now, last_seen_at: now,
         summary_title: thread.name || thread.preview || "Untitled session",
         summary_preview: thread.preview,

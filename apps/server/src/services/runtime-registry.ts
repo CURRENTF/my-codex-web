@@ -486,6 +486,11 @@ export class ThreadRuntimeRegistry {
       case "nameUpdated":
         this.events.publish("session.summary.updated", { reason: "renamed", name: event.name ?? null }, { threadId });
         break;
+      case "backgroundTasksChanged": {
+        const count = event.count || undefined;
+        if (this.get(threadId).backgroundTaskCount !== count) this.setRuntime(threadId, { backgroundTaskCount: count });
+        break;
+      }
       default:
         break;
     }

@@ -52,9 +52,9 @@ function normalizeAccessMode(value: string): AccessMode | null {
   return null;
 }
 
-export function Composer({ errorTarget, threadId, project, models: suppliedModels, runtimeState, activeTurnId, uncertainTurnStart = false, initialSettings, goal = null, contextUsage, latestCompletedTurnId = null, latestTurnId = null, latestTurnStatus = null, compact = false, disabled = false, onTextareaReady, onAccessModeChange, onForkLatest, onOpenSideChat }: {
+export function Composer({ errorTarget, threadId, project, models: suppliedModels, runtimeState, activeTurnId, backgroundTaskCount = 0, uncertainTurnStart = false, initialSettings, goal = null, contextUsage, latestCompletedTurnId = null, latestTurnId = null, latestTurnStatus = null, compact = false, disabled = false, onTextareaReady, onAccessModeChange, onForkLatest, onOpenSideChat }: {
   errorTarget?: HTMLElement | null;
-  threadId: string; project: Project; models: ModelOption[]; runtimeState: RuntimeState; activeTurnId?: string;
+  threadId: string; project: Project; models: ModelOption[]; runtimeState: RuntimeState; activeTurnId?: string; backgroundTaskCount?: number;
   uncertainTurnStart?: boolean;
   initialSettings: SessionSettings;
   goal?: Goal | null; contextUsage?: ContextUsage; latestCompletedTurnId?: string | null; latestTurnId?: string | null; latestTurnStatus?: SessionTurn["status"] | null;
@@ -68,7 +68,12 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
   modelsRef.current = models;
   const capabilities = backendCapabilities(backend);
   const { codexFeatures, steer: supportsSteer } = capabilities;
-  const supportsCommand = (name: string) => (capabilities.compact || name !== "compact") && (codexFeatures || !["goal", "review", "fork", "side", "permissions", "skills"].includes(name));
+  const supportsCommand = (name: string) => {
+    if (name === "compact") return capabilities.compact;
+    if (name === "fork") return capabilities.fork;
+    if (name === "side") return capabilities.sideChat;
+    return codexFeatures || !["goal", "review", "permissions", "skills"].includes(name);
+  };
   const queryClient = useQueryClient(); const textarea = useRef<HTMLTextAreaElement>(null); const fileInput = useRef<HTMLInputElement>(null);
   const bindTextarea = useCallback((element: HTMLTextAreaElement | null) => { textarea.current = element; onTextareaReady?.(element); }, [onTextareaReady]);
   const steerDraftTurnId = useRef<string | null>(null);
@@ -416,6 +421,7 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
   };
 
   return <div className={`composer-wrap ${compact ? "compact" : ""}`}>
+    {backgroundTaskCount > 0 && <div className="composer-background-status" role="status"><SpinnerGap size={14} className="spinning" aria-hidden="true" /><span>{backgroundTaskCount === 1 ? "后台任务运行中" : `${backgroundTaskCount} 个后台任务运行中`}</span></div>}
     {uncertainTurnStart && <div className="uncertain-turn"><WarningCircle size={16} weight="fill" /><span>Codex 未确认上一条消息是否开始执行。为避免重复任务，请先显式核实；当前草稿不会丢失。</span><button disabled={resolveUncertainTurn.isPending} onClick={() => resolveUncertainTurn.mutate()}>{resolveUncertainTurn.isPending ? "正在核实…" : "确认未执行，恢复输入"}</button></div>}
     {!!queuedRows.length && <div className="queued-submission-list" aria-label={`排队内容，共 ${queuedRows.length} 项`}>
       <div className="queued-submission-heading"><ClockCounterClockwise size={15} weight="fill" /><span>排队内容</span><small>{queuedRows.length} 项</small></div>

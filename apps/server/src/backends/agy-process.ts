@@ -40,7 +40,9 @@ export class AgyProcess extends EventEmitter {
     });
     this.child = child;
     this.acp = new AgyAcpSession(child.stdin, this.cwd, (record) => {
-      if (!this.stopping) this.emit("record", record);
+      if (this.stopping) return;
+      try { this.emit("record", record); }
+      catch { this.fail("无法保存 agy 会话输出。"); }
     });
     child.stdout.setEncoding("utf8");
     child.stderr.resume();
@@ -71,8 +73,13 @@ export class AgyProcess extends EventEmitter {
     });
   }
 
-  prompt(content: string, images: readonly AgyImage[], model?: string, nativeId?: string): void {
-    void this.acp?.prompt(content, images, model, nativeId).catch((error: Error) => this.fail(error.message));
+  prompt(content: string, images: readonly AgyImage[], model?: string, nativeId?: string, context?: string): void {
+    void this.acp?.prompt(content, images, model, nativeId, context).catch((error: Error) => this.fail(error.message));
+  }
+
+  steer(content: string, images: readonly AgyImage[]): Promise<void> {
+    if (!this.acp) throw new Error("agy ACP 连接已关闭。");
+    return this.acp.steer(content, images);
   }
 
   resetResponse(): void { this.acp?.resetResponse(); }

@@ -422,14 +422,16 @@ export class SessionService extends EventEmitter {
   }
 
   async fork(threadId: string, lastTurnId: string | null, inheritGoal: boolean, clientRequestId: string, empty = false, prefill?: string) {
-    if (sessionBackend(threadId) !== "codex") throw Object.assign(new Error(`${sessionBackend(threadId)} 暂不支持 Fork`), { statusCode: 400 });
+    const backend = sessionBackend(threadId);
+    if (backend === "pi") throw Object.assign(new Error("pi 暂不支持 Fork"), { statusCode: 400 });
     this.assertPersistentSession(threadId, "Fork");
     const sourceProjectId = this.requireMapping(threadId).project_id;
     return this.idempotent(`thread:${threadId}:fork`, clientRequestId, () => this.projectLocks.withKey(sourceProjectId, () => this.sessionLocks.withKey(threadId, () => this.recovery.runCritical(async () => {
       this.recovery.assertSessionReconciled(threadId, "Fork");
       const mapping = this.requireMapping(threadId);
       if (mapping.project_id !== sourceProjectId) throw new Error("Session Project changed while forking; retry the operation");
-      const settings = await this.sessionSettings.ensureSessionSettings(threadId);
+      const current = await this.sessionSettings.ensureSessionSettings(threadId);
+      const settings = backend === "agy" ? { ...current, backend } : current;
       const project = this.requireAvailableProject(mapping.project_id);
       const cwd = mapping.cwd_snapshot ?? project.canonicalPath;
       if (empty && lastTurnId !== null) throw new ForkBoundaryError("An empty Fork cannot include a Turn boundary");

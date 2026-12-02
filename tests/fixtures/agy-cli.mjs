@@ -19,7 +19,7 @@ if (args[0] !== 'acp' || args.includes('--agent')) process.exit(9);
 const reply = (id, result) => send({ jsonrpc: '2.0', id, result });
 const error = (id, message) => send({ jsonrpc: '2.0', id, error: { code: -32602, message } });
 const done = (id) => reply(id, { stopReason: 'end_turn' });
-let sessionId, historyFile, model, mode, watcher;
+let sessionId, historyFile, model, mode, watcher, heldPrompt;
 let history = [];
 const update = (sessionUpdate, fields = {}) => send({
   jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: { sessionUpdate, ...fields } },
@@ -59,8 +59,29 @@ for await (const line of createInterface({ input: process.stdin })) {
   }
   history.push(text);
   writeFileSync(historyFile, JSON.stringify(history));
+  if (history.length === 1) {
+    const publishTitle = () => update('session_info_update', { title: 'AGY Native Title' });
+    if (text === 'hello') void setTimeout(100).then(publishTitle);
+    else publishTitle();
+  }
 
-  if (text === 'hold') continue;
+  if (text === 'hold') { heldPrompt = id; continue; }
+  if (text === 'steer-now' && heldPrompt) {
+    done(heldPrompt);
+    heldPrompt = undefined;
+    await setTimeout(100);
+    message('Steered the current turn');
+    done(id);
+    continue;
+  }
+  if (text === 'verify-context') {
+    const inherited = params.prompt.find(part => part.type === 'resource')?.resource.text;
+    message(inherited?.includes('"text":"hello"') && !inherited.includes('"text":"wake"')
+      ? 'Inherited only the selected history'
+      : 'Unexpected inherited history');
+    done(id);
+    continue;
+  }
   if (text === 'slow') await setTimeout(3000);
   if (text === 'crash') process.exit(7);
   if (text === 'malformed') { process.stdout.write('invalid json\n'); continue; }
@@ -74,7 +95,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   }
   if (text === 'wake') {
     const backgroundId = randomUUID();
-    const command = { CommandLine: 'probe', IsDaemon: true };
+    const command = { CommandLine: 'probe', IsDaemon: true, WaitMsBeforeAsync: 100 };
     tool(backgroundId, 'run_command', 'in_progress', { rawInput: command });
     message('Waiting for background job');
     update('usage_update');

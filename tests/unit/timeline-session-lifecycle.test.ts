@@ -13,9 +13,9 @@ describe("Timeline Session lifecycle", () => {
   });
 
   it("uses the shared Project and connection guard for every Fork and Side Chat surface", () => {
-    expect(sessionPane).toContain("branchActionsAvailable = codexFeatures && canBranchSession(project.available, composerState)");
+    expect(sessionPane).toContain("branchActionsAvailable = canBranchSession(project.available, composerState)");
     expect(sessionPane).toContain("side.isPending || !branchActionsAvailable");
-    expect(sessionPane).toContain("canFork={!sideChat && branchActionsAvailable}");
+    expect(sessionPane).toContain("canFork={!sideChat && supportsFork && branchActionsAvailable}");
     expect(sessionPane).toContain("!pendingFork || !branchActionsAvailable");
   });
 });

@@ -176,7 +176,7 @@ function TurnErrorGroup({ errors, status, positionKnown, hasLaterItems }: { erro
     : positionKnown ? "正在重试" : "重试记录";
   return <details className={`turn-error-card ${latest.willRetry ? "retrying" : "terminal"}`} aria-label="本轮错误记录">
     <summary className="turn-error-summary">
-      <WarningCircle size={15} weight="fill" aria-label="Codex App Server 报错" />
+      <WarningCircle size={15} weight="fill" aria-hidden="true" />
       <strong data-tooltip={latest.message}>{latest.message}</strong>
       {errors.length > 1 && <span className="turn-error-count">{errors.length} 次</span>}
       <span className="turn-error-state">{state}</span>
@@ -210,6 +210,10 @@ function TurnBlock({ turn, previousTurnId, canFork, onFork, onSideChat, onOpenDi
   const finalMessage = [...turn.items].reverse().find((item) => item.type === "agentMessage") as Extract<CodexItem, { type: "agentMessage" }> | undefined;
   const duration = formatTurnDuration(turn.durationMs);
   const completedAt = formatTurnCompletedAt(turn.completedAt);
+  const outcome = turn.status === "interrupted" ? "已中断"
+    : turn.status === "failed" ? "执行失败"
+    : duration ? `已处理 ${duration}` : "处理完成";
+  const outcomeTime = turn.status === "interrupted" ? "中断于" : turn.status === "failed" ? "结束于" : "完成于";
   const entries = groupTimelineItems(turn.items, turn.errors);
   const lastItemIndex = entries.findLastIndex((entry) => entry.kind !== "error");
   return <section className="turn-block">{entries.map((entry, index) => entry.kind === "error"
@@ -217,7 +221,7 @@ function TurnBlock({ turn, previousTurnId, canFork, onFork, onSideChat, onOpenDi
     : entry.kind === "activity"
     ? <ActivityGroup key={`activity-${entry.items[0]?.id ?? index}`} items={entry.items} turnStatus={turn.status} onOpenDiff={onOpenDiff} cwd={cwd} />
     : <Item key={entry.item.id ?? `${turn.id}-${index}`} item={entry.item} turnStatus={turn.status} onOpenDiff={onOpenDiff} cwd={cwd} />)}
-    {turn.status !== "inProgress" && <footer className="turn-footer"><span className="turn-outcome">{turn.status === "completed" ? <Check size={13} /> : <XCircle size={13} />}{duration ? `已处理 ${duration}` : "处理完成"}{completedAt && <span className="turn-completed-at">· 完成于 {completedAt}</span>}</span>{finalMessage && <TurnCopyButton text={finalMessage.text} />}{canFork && <><button onClick={() => onFork(turn.id, "after", turn.id)}><GitFork size={13} />从此轮之后 Fork</button><button onClick={() => onFork(previousTurnId, "before", turn.id)}><GitFork size={13} />从此问题之前 Fork</button><button onClick={() => onSideChat(turn.id)}>从此处 Side Chat</button></>}</footer>}
+    {turn.status !== "inProgress" && <footer className="turn-footer"><span className="turn-outcome">{turn.status === "completed" ? <Check size={13} /> : <XCircle size={13} />}{outcome}{completedAt && <span className="turn-completed-at">· {outcomeTime} {completedAt}</span>}</span>{finalMessage && <TurnCopyButton text={finalMessage.text} />}{canFork && <><button onClick={() => onFork(turn.id, "after", turn.id)}><GitFork size={13} />从此轮之后 Fork</button><button onClick={() => onFork(previousTurnId, "before", turn.id)}><GitFork size={13} />从此问题之前 Fork</button><button onClick={() => onSideChat(turn.id)}>从此处 Side Chat</button></>}</footer>}
   </section>;
 }
 

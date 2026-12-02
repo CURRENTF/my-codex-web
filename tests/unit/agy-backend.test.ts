@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -44,8 +44,10 @@ describe("agy backend", () => {
   });
   it("uses native Full Access for new conversations and existing conversations after restart", async () => {
     const { agy, directory, id } = await setup();
+    await agy.renameSession(id, "Manual title");
     await agy.startTurn(id, directory, "permission-mode", settings, "first");
     expect((await settled(agy, id)).items).toContainEqual(expect.objectContaining({ type: "agentMessage", text: "FULL_ACCESS\n" }));
+    expect((await agy.readSession(id)).name).toBe("Manual title");
     await agy.stop();
     const restored = new AgyAdapter(directory, fixture); cleanups.push(() => restored.stop());
     const persisted = (await restored.resumeSession(id)).settings;
@@ -63,6 +65,32 @@ describe("agy backend", () => {
     await agy.startTurn(id, directory, "hello", settings, "next");
     expect((await settled(agy, id)).status).toBe("completed");
   });
+  it("persists the restart reason for unfinished and previously recovered turns", async () => {
+    const { agy, directory, id } = await setup();
+    await agy.stop();
+    const file = path.join(directory, `${id.slice(4)}.web.json`);
+    const saved = JSON.parse(await readFile(file, "utf8"));
+    const started = {
+      id: "active", status: "inProgress", startedAt: 100, completedAt: null, durationMs: null,
+      items: [{ id: "task", type: "genericToolCall", title: "Background command", status: "inProgress" }],
+    };
+    saved.thread.turns = [
+      { ...started, id: "previously-recovered", status: "interrupted", completedAt: 200, items: [] },
+      { ...started, id: "manually-stopped", status: "interrupted", completedAt: 210, durationMs: 110_000, items: [] },
+      started,
+    ];
+    await writeFile(file, JSON.stringify(saved));
+    const restored = new AgyAdapter(directory, fixture);
+    const { turns } = await restored.readSession(id);
+    expect(turns[0]).toMatchObject({ status: "interrupted", completedAt: 200,
+      errors: [expect.objectContaining({ message: expect.stringContaining("Web 服务重启"), occurredAt: 200_000 })] });
+    expect(turns[1]?.errors).toBeUndefined();
+    expect(turns[2]).toMatchObject({ status: "interrupted",
+      items: [expect.objectContaining({ status: "interrupted" })],
+      errors: [expect.objectContaining({ afterItemId: "task", willRetry: false })] });
+    expect(JSON.parse(await readFile(file, "utf8")).thread.turns).toEqual(turns);
+    await restored.stop();
+  });
   it.each(["crash", "malformed", "timeout", "no-result", "error"])("does not report %s as successful", async (prompt) => {
     const { agy, directory, id } = await setup();
     await agy.startTurn(id, directory, prompt, settings, "user");
@@ -72,7 +100,7 @@ describe("agy backend", () => {
   it("rejects unsupported capabilities without creating a turn", async () => {
     const { agy, directory, id } = await setup();
     await expect(agy.startTurn(id, directory, "bad", { ...settings, accessMode: "readOnly" }, "user")).rejects.toThrow("沙箱");
-    await expect(agy.steerTurn(id, "turn", "bad")).rejects.toThrow("Steer");
+    await expect(agy.steerTurn(id, "turn", "bad", "user")).rejects.toMatchObject({ code: "turn_finished" });
     expect((await agy.readSession(id)).turns).toEqual([]);
   });
   it("shows native permission errors and rejects end_turn with no reply after a denied command", async () => {
@@ -92,7 +120,6 @@ describe("agy backend", () => {
     expect((await settled(agy, id)).status).toBe("completed");
     await agy.startTurn(id, directory, "denied-command", settings, "second");
     await settled(agy, id); await agy.stop();
-    const { readFile, writeFile } = await import("node:fs/promises");
     const file = path.join(directory, `${id.slice(4)}.web.json`);
     const saved = JSON.parse(await readFile(file, "utf8"));
     saved.thread.turns[1].status = "completed"; delete saved.thread.turns[1].errors;

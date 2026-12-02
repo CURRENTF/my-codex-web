@@ -70,12 +70,16 @@ export class BackendRouter extends EventEmitter implements AgentBackend {
   }
   async start() { try { await this.codex.start(); } catch (error) { this.emit("warning", error); } }
   async stop() { this.pi.stop(); this.codex.stop(); await this.agy?.stop(); }
+  private requireAgy() { if (!this.agy) throw new Error("agy backend is unavailable"); return this.agy; }
   private forBackend(backend: string) {
-    if (backend === "agy") { if (!this.agy) throw new Error("agy backend is unavailable"); return this.agy; }
+    if (backend === "agy") return this.requireAgy();
     return backend === "pi" ? this.pi : this.codex;
   }
   private forSession(id: string) { return this.forBackend(sessionBackend(id)); }
   private codexOnly(id: string, feature: string) { if (sessionBackend(id) !== "codex") throw new AppError(400, null, `${sessionBackend(id)} 暂不支持 ${feature}`); return this.codex; }
+  private forBranching(id: string, feature: string) {
+    return sessionBackend(id) === "agy" ? this.requireAgy() : this.codexOnly(id, feature);
+  }
   startSession: AgentBackend["startSession"] = (cwd, settings, ephemeral, source) =>
     this.forBackend(settings.backend ?? "codex").startSession(cwd, settings, ephemeral, source);
   readSession: AgentBackend["readSession"] = (id) => this.forSession(id).readSession(id);
@@ -92,9 +96,11 @@ export class BackendRouter extends EventEmitter implements AgentBackend {
   setGoal: AgentBackend["setGoal"] = (params) => this.codexOnly(params.threadId, "Goal").setGoal(params);
   clearGoal: AgentBackend["clearGoal"] = (id) => this.codexOnly(id, "Goal").clearGoal(id);
   startReview: AgentBackend["startReview"] = (id, target) => this.codexOnly(id, "Review").startReview(id, target);
-  forkSession: AgentBackend["forkSession"] = (id, ...args) => this.codexOnly(id, "Fork").forkSession(id, ...args);
-  createSideChat: AgentBackend["createSideChat"] = (id, ...args) => this.codexOnly(id, "Side Chat").createSideChat(id, ...args);
-  createEmptySideChat: AgentBackend["createEmptySideChat"] = (...args) => this.codex.createEmptySideChat(...args);
+  forkSession: AgentBackend["forkSession"] = (id, ...args) => this.forBranching(id, "Fork").forkSession(id, ...args);
+  createSideChat: AgentBackend["createSideChat"] = (id, ...args) => this.forBranching(id, "Side Chat").createSideChat(id, ...args);
+  createEmptySideChat: AgentBackend["createEmptySideChat"] = (cwd, settings) => settings.backend === "agy"
+    ? this.requireAgy().createEmptySideChat(cwd, settings)
+    : this.codex.createEmptySideChat(cwd, settings);
   listSkills: AgentBackend["listSkills"] = (cwd) => this.codex.connected ? this.codex.listSkills(cwd) : Promise.resolve([]);
   listSubagents: CodexAdapter["listSubagents"] = (...args) => this.codex.connected ? this.codex.listSubagents(...args) : Promise.resolve({ data: [], nextCursor: null });
   listSessions: AgentBackend["listSessions"] = async (input = {}) => {

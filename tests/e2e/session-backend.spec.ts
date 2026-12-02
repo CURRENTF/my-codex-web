@@ -158,6 +158,8 @@ test("switches empty-session backends and creates without waiting for catalog or
     await page.getByRole("textbox", { name: "消息", exact: true }).fill("hello");
     await page.getByRole("button", { name: "发送或执行命令", exact: true }).click();
     await expect(page.locator(".user-message").filter({ hasText: "hello" })).toBeVisible();
+    await expect(page.locator(".session-header .breadcrumb strong")).toHaveText("AGY Native Title");
+    await expect(page.locator(".sidebar").getByText("AGY Native Title", { exact: true })).toBeVisible();
     await expect(selector).toHaveCount(0);
     const threadId = page.url().split("/sessions/")[1]!;
     await expect.poll(() => page.evaluate(async (id) => {
@@ -176,6 +178,7 @@ test("switches empty-session backends and creates without waiting for catalog or
     await expect(page.getByText("Saw the image", { exact: true })).toBeVisible();
     await page.reload();
     await expect(page.locator(".user-message img[alt='diagram.png']")).toBeVisible();
+    await expect(page.locator(".session-header .breadcrumb strong")).toHaveText("AGY Native Title");
 
     await page.getByRole("textbox", { name: "消息", exact: true }).fill("wake");
     await page.getByRole("button", { name: "发送或执行命令", exact: true }).click();
@@ -187,12 +190,56 @@ test("switches empty-session backends and creates without waiting for catalog or
     }, threadId);
     await expect.poll(readAgyTurns).toHaveLength(3);
     await expect.poll(async () => (await readAgyTurns()).at(-1)).toEqual({ status: "completed", hasUserMessage: true });
+    const backgroundStatus = page.getByRole("status").filter({ hasText: "后台任务运行中" });
+    await expect(backgroundStatus).toBeVisible();
+    await page.reload();
+    await expect(backgroundStatus).toBeVisible();
     await writeFile(path.join(directory, "wake-release"), "release");
+    await expect(backgroundStatus).toHaveCount(0);
     await expect(page.getByText("Background job resumed", { exact: true })).toBeVisible();
     await expect.poll(async () => (await readAgyTurns()).slice(2)).toEqual([
       { status: "completed", hasUserMessage: true },
       { status: "completed", hasUserMessage: false },
     ]);
+
+    await page.getByRole("textbox", { name: "消息", exact: true }).fill("hold");
+    await page.getByRole("button", { name: "发送或执行命令", exact: true }).click();
+    await page.getByRole("button", { name: "停止当前 Turn", exact: true }).click();
+    await expect(page.locator(".turn-block").last().locator(".turn-footer")).toContainText("已中断");
+
+    const main = page.locator("#main-session-pane");
+    const mainInput = main.getByRole("textbox", { name: "消息", exact: true });
+    await mainInput.fill("hold");
+    await main.getByRole("button", { name: "发送或执行命令", exact: true }).click();
+    await expect(main.getByRole("button", { name: "停止当前 Turn", exact: true })).toBeVisible();
+
+    await main.getByRole("button", { name: "从此处 Side Chat", exact: true }).first().click();
+    const side = page.locator("#side-chat-pane");
+    await expect(side.locator(".session-backend-label")).toHaveText("agy");
+    await side.getByRole("textbox", { name: "消息", exact: true }).fill("verify-context");
+    await side.getByRole("button", { name: "发送或执行命令", exact: true }).click();
+    await expect(side.getByText("Inherited only the selected history", { exact: true })).toBeVisible();
+    await side.getByRole("textbox", { name: "消息", exact: true }).fill("recall");
+    await side.getByRole("button", { name: "发送或执行命令", exact: true }).click();
+    await expect(side.locator(".turn-block").last().getByText("verify-context", { exact: true })).toBeVisible();
+    await expect.poll(async () => (await readAgyTurns()).at(-1)?.status).toBe("inProgress");
+    await side.getByRole("button", { name: "关闭 Side Chat", exact: true }).click();
+    await expect(side).toHaveCount(0);
+
+    await mainInput.fill("steer-now");
+    await main.getByRole("button", { name: "Steer 当前 Turn 或排队 Slash 命令", exact: true }).click();
+    const steered = main.locator(".turn-block").last();
+    await expect(steered.locator(".user-message")).toHaveCount(2);
+    await expect(steered.getByText("Steered the current turn", { exact: true })).toBeVisible();
+    await expect(steered.locator(".turn-footer")).toBeVisible();
+
+    await main.getByRole("button", { name: "从此轮之后 Fork", exact: true }).first().click();
+    await expect(page).not.toHaveURL(new RegExp(`/sessions/${threadId}$`));
+    await expect(page).toHaveURL(/\/sessions\/agy:/);
+    await expect(main.locator(".turn-block")).toHaveCount(1);
+    await mainInput.fill("verify-context");
+    await main.getByRole("button", { name: "发送或执行命令", exact: true }).click();
+    await expect(main.getByText("Inherited only the selected history", { exact: true })).toBeVisible();
 
     // A plugin-initiated run is visible through the same live UI as user turns.
     await page.locator(".sidebar").getByRole("button", { name: "新建 Session", exact: true }).click();

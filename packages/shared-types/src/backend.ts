@@ -93,6 +93,7 @@ export type AdapterEvent =
   | { type: "tokenUsageUpdated"; threadId: string; contextUsage?: ContextUsage; totalUsage?: TokenTotals }
   | { type: "settingsUpdated"; threadId: string; settings: SessionSettings }
   | { type: "nameUpdated"; threadId: string; name?: string }
+  | { type: "backgroundTasksChanged"; threadId: string; count: number }
   | { type: "serverRequestResolved"; requestId: string };
 
 export interface TokenTotals { inputTokens: number; cachedInputTokens: number; cacheWriteInputTokens: number; outputTokens: number }

@@ -29,7 +29,8 @@ export class SideChatService {
   ) {}
 
   async createSideChat(parentThreadId: string, anchorTurnId: string | null) {
-    if (sessionBackend(parentThreadId) !== "codex") throw Object.assign(new Error(`${sessionBackend(parentThreadId)} 暂不支持 Side Chat`), { statusCode: 400 });
+    const backend = sessionBackend(parentThreadId);
+    if (backend === "pi") throw Object.assign(new Error("pi 暂不支持 Side Chat"), { statusCode: 400 });
     assertPersistentSession(this.runtimes, parentThreadId, "nested Side Chat");
     return this.sessionLocks.withKeys([parentThreadId, `side-chat:${parentThreadId}`], () => this.recovery.runCritical(async () => {
       this.recovery.assertSessionReconciled(parentThreadId, "Side Chat");
@@ -38,7 +39,8 @@ export class SideChatService {
       let source = this.snapshots.sessionSnapshots.get(parentThreadId);
       if (anchorTurnId && !source) source = (await this.readSessionUnlocked(parentThreadId)).thread;
       if (anchorTurnId) assertValidForkBoundary(source?.turns ?? [], anchorTurnId);
-      const settings = await this.sessionSettings.ensureSessionSettings(parentThreadId);
+      const current = await this.sessionSettings.ensureSessionSettings(parentThreadId);
+      const settings = backend === "agy" ? { ...current, backend } : current;
       const mapping = requireMapping(this.repositories, this.runtimes, parentThreadId);
       const project = requireAvailableProject(this.repositories, mapping.project_id);
       const cwd = mapping.cwd_snapshot ?? project.canonicalPath;
@@ -113,6 +115,7 @@ export class SideChatService {
   }
 
   private recoverTimedOutSideChat(threadId: string): void {
+    if (sessionBackend(threadId) !== "codex") throw new SideChatCloseTimeoutError();
     const anotherTurnIsActive = this.runtimes.list().some((runtime) =>
       runtime.threadId !== threadId && (runtime.state === "running" || runtime.state === "waitingForInput"));
     const anotherSideChatExists = this.runtimes.listSideChats().some((sideChat) => sideChat.threadId !== threadId);
