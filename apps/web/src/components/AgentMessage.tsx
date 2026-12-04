@@ -58,6 +58,9 @@ export function MarkdownMessage({ text, cwd, documentPath, localImageUrls = {}, 
     urlTransform={(url, key) => (key === "href" || key === "src") && parseLocalFileUrl(url) ? url : defaultUrlTransform(url)}
     components={{
       pre: MarkdownPre,
+      table({ node: _node, ...props }) {
+        return <div className="markdown-table-scroll" role="region" aria-label="表格" tabIndex={0}><table {...props} /></div>;
+      },
       a({ href, children }) {
         // ReactMarkdown URI-encodes destinations. Code View expects a filesystem
         // path and will encode it as a query parameter, so decode exactly once here.

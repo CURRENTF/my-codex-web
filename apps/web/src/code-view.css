@@ -24,7 +24,11 @@
 .code-editor-pane[hidden] { display: none; }
 .code-html-preview { flex: 1; width: 100%; min-height: 0; border: 0; background: white; color-scheme: light; }
 .code-markdown-preview { flex: 1; min-height: 0; overflow: auto; padding: clamp(16px, 4vw, 48px); line-height: 1.65; overflow-wrap: anywhere; }
-.code-markdown-preview > div { max-width: 78ch; margin-inline: auto; }
+.code-markdown-preview > div { max-width: 144ch; margin-inline: auto; }
+.code-markdown-preview > div > :not(.markdown-table-scroll) { max-width: 78ch; }
+.code-markdown-preview :is(h1, h2, h3, h4, h5, h6) { scroll-margin-top: 16px; }
+.code-markdown-outline.menu-content { width: min(320px, calc(100vw - 16px)); max-height: min(420px, var(--radix-dropdown-menu-content-available-height)); overflow-y: auto; }
+.code-markdown-outline .menu-item { white-space: normal; overflow-wrap: anywhere; }
 .code-view-modes { display: flex; flex-shrink: 0; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: var(--radius-control); }
 .code-view-modes button { padding: 5px 8px; border-radius: 4px; background: transparent; color: var(--text-soft); cursor: pointer; white-space: nowrap; transition: background-color .14s ease, color .14s ease; }
 .code-view-modes button:hover:not([aria-pressed="true"]) { background: var(--surface-hover); color: var(--text); }

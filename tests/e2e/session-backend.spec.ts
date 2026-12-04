@@ -241,7 +241,13 @@ test("switches empty-session backends and creates without waiting for catalog or
     await main.getByRole("button", { name: "发送或执行命令", exact: true }).click();
     await expect(main.getByText("Inherited only the selected history", { exact: true })).toBeVisible();
 
-    const report = "# agy report\nOpen this line\n\n| Result |\n| --- |\n| Passed |\n\n![Local chart](diagram%20%231.png)\n\n[Source](./notes.txt#L2)\n\n<script>document.title = 'Injected'</script>";
+    const table = [
+      "| 模型（硬件 / 并发） | 方法 | 任务 / 轮次 | 固定 Agent Tokens | 辅助摘要 Tokens | 墙钟 E2E (s) | 有效吞吐 (tok/s) | vs Full | vs Summary | TTFT P50 / P95 (ms) | TPOT P50 / P95 (ms) | 压缩次数 / 总停顿 | Server 前缀命中 | Peak KV |",
+      "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+      "| **`Qwen3.8-27B`** (`C=16`, TP=1) | Full Context | 25 / 1,401 | 562,770 | 0 | 2,913.25 | 193.18 | 1.000× | 0.522× | 613.0 / 25,033.9 | 39.82 / 129.83 | 0 / 0.00 s | 4.90% | 100.00% |",
+      "| **`Qwen3.8-27B`** (`C=16`, TP=1) | **SparseEngine SnapKV** | 25 / 1,401 | 562,770 | 0 | 1,435.12 | 392.14 | 2.030× | 1.060× | 541.8 / 915.1 | 33.13 / 40.04 | 29 / 3.71 s | 98.32% | 87.58% |",
+    ].join("\n");
+    const report = `# agy report\nOpen this line\n\n${table}\n\n![Local chart](diagram%20%231.png)\n\n[Source](./notes.txt#L2)\n\n<script>document.title = 'Injected'</script>\n\n## 运行记录\n\n${"Run complete.\n\n".repeat(30)}### 详细结果\n\nAll results are available.`;
     await writeFile(path.join(directory, "报告 #1.md"), report);
     await writeFile(path.join(directory, "diagram #1.png"), Buffer.from(imageData, "base64"));
     await mainInput.fill("file-link");
@@ -258,17 +264,40 @@ test("switches empty-session backends and creates without waiting for catalog or
     const previewTab = await previewPromise;
     const markdown = previewTab.getByRole("article", { name: "Markdown 预览" });
     await expect(markdown.getByRole("heading", { name: "agy report" })).toBeVisible();
-    await expect(markdown.getByRole("cell", { name: "Passed" })).toBeVisible();
+    const tableScroll = markdown.getByRole("region", { name: "表格", exact: true });
+    const lastColumn = tableScroll.getByRole("cell", { name: "87.58%", exact: true });
+    await expect(lastColumn).toBeVisible();
+    await previewTab.setViewportSize({ width: 390, height: 844 });
+    expect(await tableScroll.evaluate((node) => node.scrollWidth)).toBeGreaterThan(await tableScroll.evaluate((node) => node.clientWidth));
+    expect(await markdown.evaluate((node) => node.scrollWidth)).toBe(await markdown.evaluate((node) => node.clientWidth));
+    const value = tableScroll.getByRole("cell", { name: "613.0 / 25,033.9", exact: true });
+    await expect(value).toHaveCSS("text-align", "right");
+    expect(await value.evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return range.getClientRects().length;
+    })).toBe(1);
+    await expect(lastColumn).not.toBeInViewport();
+    await lastColumn.scrollIntoViewIfNeeded();
+    await expect(lastColumn).toBeInViewport();
     await expect.poll(() => markdown.getByRole("img", { name: "Local chart" }).evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1);
     const sourceUrl = new URL((await markdown.getByRole("link", { name: "Source" }).getAttribute("href"))!, previewTab.url());
     expect(sourceUrl.searchParams.get("file")).toBe(path.join(directory, "notes.txt"));
     expect(sourceUrl.searchParams.get("line")).toBe("2");
     await expect(markdown.locator("script")).toHaveCount(0);
+    const section = markdown.getByRole("heading", { name: "详细结果", exact: true });
+    await expect(section).not.toBeInViewport();
+    await previewTab.getByRole("button", { name: "目录", exact: true }).click();
+    await expect(previewTab.getByRole("menuitem", { name: "运行记录", exact: true })).toBeVisible();
+    await previewTab.getByRole("menuitem", { name: "详细结果", exact: true }).click();
+    await expect(section).toBeInViewport();
     await previewTab.getByRole("button", { name: "源码", exact: true }).click();
     await previewTab.getByRole("textbox", { name: "文件内容" }).fill("# Unsaved Markdown");
     await previewTab.getByRole("button", { name: "预览", exact: true }).click();
     await expect(markdown.getByRole("heading", { name: "Unsaved Markdown" })).toBeVisible();
     await expect(previewTab.getByRole("status")).toHaveText("未保存");
+    await previewTab.getByRole("button", { name: "目录", exact: true }).click();
+    await expect(previewTab.getByRole("menuitem", { name: "Unsaved Markdown", exact: true })).toBeVisible();
     await previewTab.close();
     const imageUrl = await main.getByRole("link", { name: "图表", exact: true }).getAttribute("href");
     expect(imageUrl).toMatch(/\/api\/local-paths\//);
