@@ -44,7 +44,14 @@ const MarkdownPre: Components["pre"] = ({ node, children, ...props }) => {
   return <pre {...props}>{children}</pre>;
 };
 
-export function MarkdownMessage({ text, cwd, localImageUrls = {}, localPathUrls = {}, localPathKinds = {} }: { text: string; cwd: string; localImageUrls?: Record<string, string>; localPathUrls?: Record<string, string>; localPathKinds?: Record<string, "file" | "directory"> }) {
+export function MarkdownMessage({ text, cwd, documentPath, localImageUrls = {}, localPathUrls = {}, localPathKinds = {} }: { text: string; cwd: string; documentPath?: string; localImageUrls?: Record<string, string>; localPathUrls?: Record<string, string>; localPathKinds?: Record<string, "file" | "directory"> }) {
+  const documentUrl = documentPath && `file://${documentPath.split("/").map(encodeURIComponent).join("/")}`;
+  function localFile(url?: string) {
+    if (!url || url.startsWith("#")) return undefined;
+    if (!documentUrl) return parseLocalFileUrl(url);
+    try { return parseLocalFileUrl(new URL(url, documentUrl).href); }
+    catch { return undefined; }
+  }
   return <ReactMarkdown
     remarkPlugins={[remarkGfm, remarkMath]}
     rehypePlugins={[rehypeKatex]}
@@ -54,8 +61,8 @@ export function MarkdownMessage({ text, cwd, localImageUrls = {}, localPathUrls 
       a({ href, children }) {
         // ReactMarkdown URI-encodes destinations. Code View expects a filesystem
         // path and will encode it as a query parameter, so decode exactly once here.
-        const fileUrl = href ? parseLocalFileUrl(href) : undefined;
-        let filePath = fileUrl?.path ?? (href?.startsWith("/") ? href : undefined);
+        const fileUrl = localFile(href);
+        let filePath = fileUrl?.path ?? (!documentUrl && href?.startsWith("/") ? href : undefined);
         if (filePath && !fileUrl) {
           try { filePath = decodeURIComponent(filePath); } catch { /* Keep malformed percent escapes literal. */ }
         }
@@ -78,8 +85,10 @@ export function MarkdownMessage({ text, cwd, localImageUrls = {}, localPathUrls 
       },
       img({ src, alt }) {
         if (!src) return null;
-        const fileUrl = parseLocalFileUrl(src);
-        const imageUrl = localImageUrls[fileUrl?.path ?? src] ?? (fileUrl ? undefined : src);
+        const fileUrl = localFile(src);
+        const imageUrl = localImageUrls[fileUrl?.path ?? src] ?? (documentUrl && fileUrl
+          ? `/api/code/image?${new URLSearchParams({ root: cwd, path: fileUrl.path })}`
+          : !fileUrl && (!documentUrl || /^https?:\/\//i.test(src)) ? src : undefined);
         if (!imageUrl) return null;
         const displaySrc = appUrl(imageUrl);
         return <a className="agent-image-link" href={displaySrc} target="_blank" rel="noreferrer"><img src={displaySrc} alt={alt ?? "回复中的图片"} loading="lazy" referrerPolicy="no-referrer" /></a>;

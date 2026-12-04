@@ -49,8 +49,10 @@ describe("authenticated Code View downloads", () => {
   });
 
   it("requires the same Web login and Host boundary as file preview", async () => {
-    expect((await server.app.inject({ url: url(), headers: { host: "127.0.0.1:7373" } })).statusCode).toBe(401);
-    expect((await server.app.inject({ url: url(), headers: { ...headers(), host: "untrusted.test" } })).statusCode).toBe(403);
+    for (const target of [url(), url().replace("/download?", "/image?")]) {
+      expect((await server.app.inject({ url: target, headers: { host: "127.0.0.1:7373" } })).statusCode).toBe(401);
+      expect((await server.app.inject({ url: target, headers: { ...headers(), host: "untrusted.test" } })).statusCode).toBe(403);
+    }
   });
 
   it("isolates the HTML renderer without relaxing application CSP or authentication", async () => {
@@ -90,6 +92,7 @@ describe("authenticated Code View downloads", () => {
     const preview = await server.app.inject({ url: `/api/code/file?${new URLSearchParams({ root: testConfig.directory, path: file })}`, headers: headers() });
     expect(preview.statusCode).toBe(415);
     expect(preview.json().file).toMatchObject({ path: file, size: bytes.length });
+    expect((await server.app.inject({ url: url().replace("/download?", "/image?"), headers: headers() })).statusCode).toBe(415);
     expect((await server.app.inject({ url: url(path.join(testConfig.directory, "missing")), headers: headers() })).statusCode).toBe(404);
     expect((await server.app.inject({ url: url(testConfig.directory), headers: headers() })).statusCode).toBe(400);
   });

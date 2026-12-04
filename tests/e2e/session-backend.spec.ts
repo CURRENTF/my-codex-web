@@ -241,7 +241,7 @@ test("switches empty-session backends and creates without waiting for catalog or
     await main.getByRole("button", { name: "发送或执行命令", exact: true }).click();
     await expect(main.getByText("Inherited only the selected history", { exact: true })).toBeVisible();
 
-    const report = "# agy report\nOpen this line\nLast line";
+    const report = "# agy report\nOpen this line\n\n| Result |\n| --- |\n| Passed |\n\n![Local chart](diagram%20%231.png)\n\n[Source](./notes.txt#L2)\n\n<script>document.title = 'Injected'</script>";
     await writeFile(path.join(directory, "报告 #1.md"), report);
     await writeFile(path.join(directory, "diagram #1.png"), Buffer.from(imageData, "base64"));
     await mainInput.fill("file-link");
@@ -253,6 +253,23 @@ test("switches empty-session backends and creates without waiting for catalog or
     expect(new URL(viewer.url()).searchParams.get("file")).toBe(path.join(directory, "报告 #1.md"));
     await expect(viewer.getByRole("textbox", { name: "文件内容" })).toContainText("Open this line");
     await viewer.close();
+    const previewPromise = page.waitForEvent("popup");
+    await main.getByRole("link", { name: "报告预览", exact: true }).click();
+    const previewTab = await previewPromise;
+    const markdown = previewTab.getByRole("article", { name: "Markdown 预览" });
+    await expect(markdown.getByRole("heading", { name: "agy report" })).toBeVisible();
+    await expect(markdown.getByRole("cell", { name: "Passed" })).toBeVisible();
+    await expect.poll(() => markdown.getByRole("img", { name: "Local chart" }).evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1);
+    const sourceUrl = new URL((await markdown.getByRole("link", { name: "Source" }).getAttribute("href"))!, previewTab.url());
+    expect(sourceUrl.searchParams.get("file")).toBe(path.join(directory, "notes.txt"));
+    expect(sourceUrl.searchParams.get("line")).toBe("2");
+    await expect(markdown.locator("script")).toHaveCount(0);
+    await previewTab.getByRole("button", { name: "源码", exact: true }).click();
+    await previewTab.getByRole("textbox", { name: "文件内容" }).fill("# Unsaved Markdown");
+    await previewTab.getByRole("button", { name: "预览", exact: true }).click();
+    await expect(markdown.getByRole("heading", { name: "Unsaved Markdown" })).toBeVisible();
+    await expect(previewTab.getByRole("status")).toHaveText("未保存");
+    await previewTab.close();
     const imageUrl = await main.getByRole("link", { name: "图表", exact: true }).getAttribute("href");
     expect(imageUrl).toMatch(/\/api\/local-paths\//);
     const imageResponse = await page.request.get(imageUrl!);

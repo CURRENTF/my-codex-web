@@ -86,7 +86,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (text === 'file-link') {
     const report = pathToFileURL('报告 #1.md');
     const diagram = pathToFileURL('diagram #1.png');
-    message(`[报告源码](${report.href}#L2-L3)\n\n[图表](${diagram.href})`);
+    message(`[报告预览](${report.href})\n\n[报告源码](${report.href}#L2-L3)\n\n[图表](${diagram.href})`);
     done(id);
     continue;
   }
