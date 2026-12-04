@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { appUrl } from "../lib/app-base";
 import { ArrowSquareOut, Check, CheckCircle, Clipboard, DownloadSimple, FileCode, FolderOpen, GitBranch, GitCommit, MagnifyingGlass, UploadSimple, WarningCircle, WarningDiamond, type Icon } from "@phosphor-icons/react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
+import { parseLocalFileUrl } from "@codex-web/shared-types";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -47,13 +48,15 @@ export function MarkdownMessage({ text, cwd, localImageUrls = {}, localPathUrls 
   return <ReactMarkdown
     remarkPlugins={[remarkGfm, remarkMath]}
     rehypePlugins={[rehypeKatex]}
+    urlTransform={(url, key) => (key === "href" || key === "src") && parseLocalFileUrl(url) ? url : defaultUrlTransform(url)}
     components={{
       pre: MarkdownPre,
       a({ href, children }) {
         // ReactMarkdown URI-encodes destinations. Code View expects a filesystem
         // path and will encode it as a query parameter, so decode exactly once here.
-        let filePath = href?.startsWith("/") ? href : undefined;
-        if (filePath) {
+        const fileUrl = href ? parseLocalFileUrl(href) : undefined;
+        let filePath = fileUrl?.path ?? (href?.startsWith("/") ? href : undefined);
+        if (filePath && !fileUrl) {
           try { filePath = decodeURIComponent(filePath); } catch { /* Keep malformed percent escapes literal. */ }
         }
         const localPathUrl = href ? localPathUrls[href] ?? (filePath ? localPathUrls[filePath] : undefined) : undefined;
@@ -66,7 +69,7 @@ export function MarkdownMessage({ text, cwd, localImageUrls = {}, localPathUrls 
             return <DownloadLink className="agent-inline-link file" href={fileDownloadUrl(cwd, filePath)} title={`下载 ${filePath}`}><DownloadSimple size={14} /><span>{children}</span></DownloadLink>;
           }
           const PathIcon = isDirectory ? FolderOpen : FileCode;
-          return <a className="agent-inline-link file" href={isDirectory ? codeViewUrl(filePath) : codeViewUrl(cwd, filePath)} target="_blank" rel="noreferrer" data-tooltip={filePath}><PathIcon size={14} /><span>{children}</span></a>;
+          return <a className="agent-inline-link file" href={isDirectory ? codeViewUrl(filePath) : codeViewUrl(cwd, filePath, fileUrl?.line)} target="_blank" rel="noreferrer" data-tooltip={filePath}><PathIcon size={14} /><span>{children}</span></a>;
         }
         if (href && /^https?:\/\//.test(href)) {
           return <a className="agent-inline-link external" href={href} target="_blank" rel="noreferrer"><ArrowSquareOut size={14} /><span>{children}</span></a>;
@@ -75,7 +78,10 @@ export function MarkdownMessage({ text, cwd, localImageUrls = {}, localPathUrls 
       },
       img({ src, alt }) {
         if (!src) return null;
-        const displaySrc = appUrl(localImageUrls[src] ?? src);
+        const fileUrl = parseLocalFileUrl(src);
+        const imageUrl = localImageUrls[fileUrl?.path ?? src] ?? (fileUrl ? undefined : src);
+        if (!imageUrl) return null;
+        const displaySrc = appUrl(imageUrl);
         return <a className="agent-image-link" href={displaySrc} target="_blank" rel="noreferrer"><img src={displaySrc} alt={alt ?? "回复中的图片"} loading="lazy" referrerPolicy="no-referrer" /></a>;
       },
     }}

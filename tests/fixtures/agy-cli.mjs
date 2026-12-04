@@ -3,6 +3,7 @@ import { createInterface } from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { setTimeout } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 
 const args = process.argv.slice(2);
 const send = (value) => process.stdout.write(JSON.stringify(value) + '\n');
@@ -79,6 +80,13 @@ for await (const line of createInterface({ input: process.stdin })) {
     message(inherited?.includes('"text":"hello"') && !inherited.includes('"text":"wake"')
       ? 'Inherited only the selected history'
       : 'Unexpected inherited history');
+    done(id);
+    continue;
+  }
+  if (text === 'file-link') {
+    const report = pathToFileURL('报告 #1.md');
+    const diagram = pathToFileURL('diagram #1.png');
+    message(`[报告源码](${report.href}#L2-L3)\n\n[图表](${diagram.href})`);
     done(id);
     continue;
   }

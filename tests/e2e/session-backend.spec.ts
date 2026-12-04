@@ -241,6 +241,23 @@ test("switches empty-session backends and creates without waiting for catalog or
     await main.getByRole("button", { name: "发送或执行命令", exact: true }).click();
     await expect(main.getByText("Inherited only the selected history", { exact: true })).toBeVisible();
 
+    const report = "# agy report\nOpen this line\nLast line";
+    await writeFile(path.join(directory, "报告 #1.md"), report);
+    await writeFile(path.join(directory, "diagram #1.png"), Buffer.from(imageData, "base64"));
+    await mainInput.fill("file-link");
+    await main.getByRole("button", { name: "发送或执行命令", exact: true }).click();
+    const viewerPromise = page.waitForEvent("popup");
+    await main.getByRole("link", { name: "报告源码", exact: true }).click();
+    const viewer = await viewerPromise;
+    await expect(viewer).toHaveURL(/\/code\?.*&line=2$/);
+    expect(new URL(viewer.url()).searchParams.get("file")).toBe(path.join(directory, "报告 #1.md"));
+    await expect(viewer.getByRole("textbox", { name: "文件内容" })).toContainText("Open this line");
+    await viewer.close();
+    const imageUrl = await main.getByRole("link", { name: "图表", exact: true }).getAttribute("href");
+    expect(imageUrl).toMatch(/\/api\/local-paths\//);
+    const imageResponse = await page.request.get(imageUrl!);
+    expect(imageResponse.headers()["content-type"]).toContain("image/png");
+
     // A plugin-initiated run is visible through the same live UI as user turns.
     await page.locator(".sidebar").getByRole("button", { name: "新建 Session", exact: true }).click();
     await expect(page).toHaveURL(/\/sessions\/pi:/);

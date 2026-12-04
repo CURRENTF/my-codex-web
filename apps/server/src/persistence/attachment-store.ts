@@ -5,7 +5,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { MultipartFile } from "@fastify/multipart";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import type { AdapterEvent, SessionItem, SessionThread, SessionTurn, UploadedAttachment, UserMessagePart } from "@codex-web/shared-types";
+import { parseLocalFileUrl, type AdapterEvent, type SessionItem, type SessionThread, type SessionTurn, type UploadedAttachment, type UserMessagePart } from "@codex-web/shared-types";
 
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 export const MAX_ATTACHMENTS_PER_MESSAGE = 10;
@@ -122,7 +122,8 @@ function markdownLocalTargets(text: string): { imagePaths: string[]; linkPaths: 
     const filename = definitions.get(identifier);
     if (filename) linkPaths.add(filename);
   }
-  return { imagePaths: [...imagePaths], linkPaths: [...linkPaths] };
+  const normalize = (target: string) => parseLocalFileUrl(target)?.path ?? target;
+  return { imagePaths: [...imagePaths].map(normalize), linkPaths: [...linkPaths].map(normalize) };
 }
 
 export class AttachmentStore {
