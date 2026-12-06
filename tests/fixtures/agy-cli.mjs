@@ -86,8 +86,13 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (text === 'file-link') {
     const report = pathToFileURL('报告 #1.md');
     const diagram = pathToFileURL('diagram #1.png');
-    message(`[报告预览](${report.href})\n\n[报告源码](${report.href}#L2-L3)\n\n[图表](${diagram.href})`);
-    done(id);
+    message(readFileSync('streamed-table.md', 'utf8'));
+    watcher = setInterval(() => {
+      if (!existsSync('table-release')) return;
+      clearInterval(watcher);
+      message(`\n\n[报告预览](${report.href})\n\n[报告源码](${report.href}#L2-L3)\n\n[图表](${diagram.href})`);
+      done(id);
+    }, 25);
     continue;
   }
   if (text === 'slow') await setTimeout(3000);

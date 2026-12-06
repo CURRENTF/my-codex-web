@@ -44,6 +44,11 @@ const MarkdownPre: Components["pre"] = ({ node, children, ...props }) => {
   return <pre {...props}>{children}</pre>;
 };
 
+// A streaming update must reuse the scroll container to preserve its scrollLeft.
+const MarkdownTable: Components["table"] = ({ node: _node, ...props }) => (
+  <div className="markdown-table-scroll" role="region" aria-label="表格" tabIndex={0}><table {...props} /></div>
+);
+
 export function MarkdownMessage({ text, cwd, documentPath, localImageUrls = {}, localPathUrls = {}, localPathKinds = {} }: { text: string; cwd: string; documentPath?: string; localImageUrls?: Record<string, string>; localPathUrls?: Record<string, string>; localPathKinds?: Record<string, "file" | "directory"> }) {
   const documentUrl = documentPath && `file://${documentPath.split("/").map(encodeURIComponent).join("/")}`;
   function localFile(url?: string) {
@@ -58,9 +63,7 @@ export function MarkdownMessage({ text, cwd, documentPath, localImageUrls = {}, 
     urlTransform={(url, key) => (key === "href" || key === "src") && parseLocalFileUrl(url) ? url : defaultUrlTransform(url)}
     components={{
       pre: MarkdownPre,
-      table({ node: _node, ...props }) {
-        return <div className="markdown-table-scroll" role="region" aria-label="表格" tabIndex={0}><table {...props} /></div>;
-      },
+      table: MarkdownTable,
       a({ href, children }) {
         // ReactMarkdown URI-encodes destinations. Code View expects a filesystem
         // path and will encode it as a query parameter, so decode exactly once here.

@@ -248,10 +248,21 @@ test("switches empty-session backends and creates without waiting for catalog or
       "| **`Qwen3.8-27B`** (`C=16`, TP=1) | **SparseEngine SnapKV** | 25 / 1,401 | 562,770 | 0 | 1,435.12 | 392.14 | 2.030× | 1.060× | 541.8 / 915.1 | 33.13 / 40.04 | 29 / 3.71 s | 98.32% | 87.58% |",
     ].join("\n");
     const report = `# agy report\nOpen this line\n\n${table}\n\n![Local chart](diagram%20%231.png)\n\n[Source](./notes.txt#L2)\n\n<script>document.title = 'Injected'</script>\n\n## 运行记录\n\n${"Run complete.\n\n".repeat(30)}### 详细结果\n\nAll results are available.`;
+    await writeFile(path.join(directory, "streamed-table.md"), table);
     await writeFile(path.join(directory, "报告 #1.md"), report);
     await writeFile(path.join(directory, "diagram #1.png"), Buffer.from(imageData, "base64"));
     await mainInput.fill("file-link");
     await main.getByRole("button", { name: "发送或执行命令", exact: true }).click();
+    const chatTable = main.getByRole("region", { name: "表格", exact: true });
+    const scrollLeft = await chatTable.evaluate((element) => {
+      element.scrollLeft = element.scrollWidth;
+      return element.scrollLeft;
+    });
+    expect(scrollLeft).toBeGreaterThan(0);
+    await writeFile(path.join(directory, "table-release"), "release");
+    await expect(main.getByRole("link", { name: "报告源码", exact: true })).toBeVisible();
+    await expect(main.locator(".turn-block").last().locator(".turn-footer")).toBeVisible();
+    expect(await chatTable.evaluate((element) => element.scrollLeft)).toBe(scrollLeft);
     const viewerPromise = page.waitForEvent("popup");
     await main.getByRole("link", { name: "报告源码", exact: true }).click();
     const viewer = await viewerPromise;
