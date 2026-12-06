@@ -1,5 +1,9 @@
 import { execFile, spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import type { SessionSettings } from "@codex-web/shared-types";
 import { AgyAcpSession, type AgyImage } from "./agy-acp.js";
 
 /** Read-only CLI commands. Diagnostics may contain credentials; never return raw stderr. */
@@ -18,6 +22,23 @@ export function agyQuery(command: string, cwd: string, args: string[]): Promise<
 
 /** Own the CLI process for one active Web session, including its idle periods. */
 export class AgyProcess extends EventEmitter {
+  static async probeModels(command: string) {
+    const cwd = await mkdtemp(path.join(tmpdir(), "codex-web-agy-models-"));
+    const probe = new AgyProcess(command, cwd);
+    let timeout: NodeJS.Timeout | undefined;
+    try {
+      probe.start();
+      return await Promise.race([
+        probe.acp!.describeModels(),
+        new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error("agy ACP 模型查询超时。")), 8_000); }),
+      ]);
+    } finally {
+      clearTimeout(timeout);
+      if (probe.child) await probe.stop();
+      await rm(cwd, { recursive: true, force: true });
+    }
+  }
+
   private child?: ChildProcessWithoutNullStreams;
   private acp?: AgyAcpSession;
   private buffer = "";
@@ -73,8 +94,8 @@ export class AgyProcess extends EventEmitter {
     });
   }
 
-  prompt(content: string, images: readonly AgyImage[], model?: string, nativeId?: string, context?: string): void {
-    void this.acp?.prompt(content, images, model, nativeId, context).catch((error: Error) => this.fail(error.message));
+  prompt(content: string, images: readonly AgyImage[], settings: SessionSettings, nativeId?: string, context?: string): void {
+    void this.acp?.prompt(content, images, settings, nativeId, context).catch((error: Error) => this.fail(error.message));
   }
 
   steer(content: string, images: readonly AgyImage[]): Promise<void> {

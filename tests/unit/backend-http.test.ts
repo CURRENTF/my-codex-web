@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { PiRpc } from "../../apps/server/src/backends/pi-rpc.js";
 import { BackendCatalog } from "../../apps/server/src/backends/backend-catalog.js";
-import * as agyProcess from "../../apps/server/src/backends/agy-process.js";
+import { AgyProcess } from "../../apps/server/src/backends/agy-process.js";
 const state = vi.hoisted(() => ({ directory: "" }));
 vi.mock("@codex-web/codex-adapter", async (original) => {
   const actual = await original<typeof import("@codex-web/codex-adapter")>();
@@ -39,16 +39,16 @@ beforeAll(async () => {
   let releaseProbes!: () => void;
   const blocked = new Promise<void>((resolve) => { releaseProbes = resolve; });
   const request = PiRpc.prototype.request;
-  const query = agyProcess.agyQuery;
+  const probe = AgyProcess.probeModels;
   const pi = vi.spyOn(PiRpc.prototype, "request").mockImplementation(function (this: PiRpc, ...args) {
     return blocked.then(() => request.apply(this, args));
   });
-  const agy = vi.spyOn(agyProcess, "agyQuery").mockImplementation((...args) => blocked.then(() => query(...args)));
+  const agy = vi.spyOn(AgyProcess, "probeModels").mockImplementation((...args) => blocked.then(() => probe(...args)));
   try {
     const { createServer } = await import("../../apps/server/src/server.js");
     server = await createServer();
     expect(pi).toHaveBeenCalledTimes(2);
-    expect(agy).toHaveBeenCalledTimes(2);
+    expect(agy).toHaveBeenCalledTimes(1);
     const response = await server.app.inject({ url: "/api/bootstrap", headers: appHost });
     expect(response.statusCode).toBe(200);
     const bootstrap = response.json();

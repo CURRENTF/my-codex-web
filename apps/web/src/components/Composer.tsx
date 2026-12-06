@@ -1,4 +1,4 @@
-import { sessionBackend, backendCapabilities } from "@codex-web/shared-types";
+import { sessionBackend, backendCapabilities, resolveAgyModel, type BackendId } from "@codex-web/shared-types";
 import { useBackendCatalog } from "../lib/backend-catalog";
 import { PromptSchedule } from "./PromptSchedule";
 import { composerWordCount, useComposerPreferences } from "../features/composer/composer-preferences";
@@ -30,7 +30,8 @@ function apiErrorCode(error: unknown): unknown {
 }
 
 type DeliveryMode = "steer" | "queue";
-function preferredReasoningForModel(model: ModelOption | undefined): string {
+function preferredReasoningForModel(model: ModelOption | undefined, backend: BackendId): string {
+  if (backend === "agy") return model?.defaultReasoning ?? "";
   return model?.supportedReasoning.find((item) => item.effort === "high")?.effort ?? model?.defaultReasoning ?? "";
 }
 
@@ -89,7 +90,7 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
   const initialModel = queuedEffectiveSettings?.model ?? initialSettings.model ?? (codexFeatures ? project.defaultModel : null) ?? models.find((item) => item.isDefault)?.model ?? models[0]?.model ?? "";
   const [model, setModel] = useState(initialModel);
   const selectedModel = useMemo(() => models.find((item) => item.model === model || item.id === model), [models, model]);
-  const [reasoning, setReasoning] = useState(queuedEffectiveSettings?.reasoning ?? initialSettings.reasoning ?? (codexFeatures ? project.defaultReasoning : null) ?? preferredReasoningForModel(selectedModel));
+  const [reasoning, setReasoning] = useState(queuedEffectiveSettings?.reasoning ?? initialSettings.reasoning ?? (codexFeatures ? project.defaultReasoning : null) ?? preferredReasoningForModel(selectedModel, backend));
   const [serviceTier, setServiceTier] = useState<string | null>(queuedEffectiveSettings ? queuedEffectiveSettings.serviceTier : serviceTierForModel(selectedModel, initialSettings.serviceTier));
   const [accessMode, setAccessMode] = useState<AccessMode>(queuedEffectiveSettings?.accessMode ?? initialSettings.accessMode ?? project.defaultAccessMode);
   const effectiveSettings = useRef<QueuedMessageSettings>({ model, reasoning, serviceTier, accessMode });
@@ -115,7 +116,7 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
     const models = modelsRef.current;
     const nextModel = queuedEffectiveSettings?.model ?? initialSettings.model ?? (codexFeatures ? project.defaultModel : null) ?? models.find((item) => item.isDefault)?.model ?? models[0]?.model ?? "";
     const option = models.find((item) => item.model === nextModel || item.id === nextModel);
-    const nextReasoning = queuedEffectiveSettings?.reasoning ?? initialSettings.reasoning ?? (codexFeatures ? project.defaultReasoning : null) ?? preferredReasoningForModel(option);
+    const nextReasoning = queuedEffectiveSettings?.reasoning ?? initialSettings.reasoning ?? (codexFeatures ? project.defaultReasoning : null) ?? preferredReasoningForModel(option, backend);
     const nextServiceTier = queuedEffectiveSettings ? queuedEffectiveSettings.serviceTier : serviceTierForModel(option, initialSettings.serviceTier);
     const nextAccessMode = queuedEffectiveSettings?.accessMode ?? initialSettings.accessMode ?? project.defaultAccessMode;
     effectiveSettings.current = { model: nextModel, reasoning: nextReasoning, serviceTier: nextServiceTier, accessMode: nextAccessMode };
@@ -125,13 +126,21 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
     setAccessMode(nextAccessMode);
     steerDraftTurnId.current = null;
     setResolutionMessage(null); setFeedback(null); resetMenu(); setDeliveryMode(supportsSteer ? "steer" : "queue"); setDraggingFiles(false); setQueuedCommandPendingId(null);
-  }, [threadId, initialSettings.model, initialSettings.reasoning, initialSettings.serviceTier, initialSettings.accessMode, project.defaultModel, project.defaultReasoning, project.defaultAccessMode, codexFeatures]);
+  }, [threadId, initialSettings.model, initialSettings.reasoning, initialSettings.serviceTier, initialSettings.accessMode, project.defaultModel, project.defaultReasoning, project.defaultAccessMode, codexFeatures, backend]);
   useEffect(() => {
     if (model || !models.length) return;
     const option = models.find((item) => item.isDefault) ?? models[0]!;
     setModel(option.model);
-    setReasoning(preferredReasoningForModel(option));
-  }, [model, models]);
+    setReasoning(preferredReasoningForModel(option, backend));
+  }, [model, models, backend]);
+  useEffect(() => {
+    if (backend !== "agy") return;
+    const selection = resolveAgyModel(models, model, reasoning);
+    if (!selection || (selection.model.model === model && selection.reasoning === reasoning)) return;
+    effectiveSettings.current = { ...effectiveSettings.current, model: selection.model.model, reasoning: selection.reasoning };
+    setModel(selection.model.model);
+    setReasoning(selection.reasoning);
+  }, [backend, model, models, reasoning]);
   useEffect(() => {
     if (!selectedModel || selectedModel.supportedReasoning.some((item) => item.effort === reasoning)) return;
     effectiveSettings.current = { ...effectiveSettings.current, reasoning: selectedModel.defaultReasoning };
@@ -261,7 +270,7 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
     if (command === "model") {
       const option = models.find((item) => item.model === args || item.id === args);
       if (!option) throw new Error("请选择 /model 菜单中列出的模型。");
-      const nextReasoning = preferredReasoningForModel(option);
+      const nextReasoning = preferredReasoningForModel(option, backend);
       const nextServiceTier = serviceTierForModel(option, effectiveSettings.current.serviceTier);
       const queuedSettings = { ...effectiveSettings.current, model: option.model, reasoning: nextReasoning, serviceTier: nextServiceTier };
       effectiveSettings.current = queuedSettings;
@@ -443,7 +452,7 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
           <AccessModeSelect className="access-control" backend={backend} value={accessMode} onValueChange={(next) => { effectiveSettings.current = { ...effectiveSettings.current, accessMode: next }; setAccessMode(next); onAccessModeChange?.(next); persistAccessMode.mutate(next); }} disabled={running || blocked} />
           <div className="composer-controls">
             <div className="composer-settings" role="group" aria-label="模型设置">
-              <SettingsSelect className="model-select" variant="model" ariaLabel="模型" menuLabel="选择模型" value={model} options={modelSelectOptions} placeholder="模型" disabled={running || blocked} onOpen={catalog.refreshIfStale} onRefresh={() => void catalog.refetch()} refreshing={catalog.isFetching} error={catalog.error?.message ?? catalog.data?.message} onValueChange={(next) => { const option = models.find((item) => item.model === next || item.id === next); const nextReasoning = preferredReasoningForModel(option); const nextServiceTier = serviceTierForModel(option, effectiveSettings.current.serviceTier); effectiveSettings.current = { ...effectiveSettings.current, model: next, reasoning: nextReasoning, serviceTier: nextServiceTier }; setModel(next); setReasoning(nextReasoning); setServiceTier(nextServiceTier); }} />
+              <SettingsSelect className="model-select" variant="model" ariaLabel="模型" menuLabel="选择模型" value={model} options={modelSelectOptions} placeholder="模型" disabled={running || blocked} onOpen={catalog.refreshIfStale} onRefresh={() => void catalog.refetch()} refreshing={catalog.isFetching} error={catalog.error?.message ?? catalog.data?.message} onValueChange={(next) => { const option = models.find((item) => item.model === next || item.id === next); const nextReasoning = preferredReasoningForModel(option, backend); const nextServiceTier = serviceTierForModel(option, effectiveSettings.current.serviceTier); effectiveSettings.current = { ...effectiveSettings.current, model: next, reasoning: nextReasoning, serviceTier: nextServiceTier }; setModel(next); setReasoning(nextReasoning); setServiceTier(nextServiceTier); }} />
               {reasoningSelectOptions.length > 1 && <SettingsSelect className="reasoning-select" variant="reasoning" ariaLabel="Reasoning effort" menuLabel="Reasoning effort" value={reasoning} options={reasoningSelectOptions} placeholder="Reasoning" disabled={running || blocked} onValueChange={(next) => { effectiveSettings.current = { ...effectiveSettings.current, reasoning: next }; setReasoning(next); }} />}
               {fastServiceTier && <button type="button" className={`service-tier-toggle ${fastMode ? "active" : ""}`} role="switch" aria-checked={fastMode} aria-label={`Fast 模式${fastMode ? "已开启" : "已关闭"}`} data-tooltip={`${fastServiceTier.name}：${fastServiceTier.description}`} disabled={running || blocked} onClick={() => { const next = fastMode ? null : fastServiceTier.id; effectiveSettings.current = { ...effectiveSettings.current, serviceTier: next }; setServiceTier(next); }}><Lightning size={16} weight={fastMode ? "fill" : "regular"} /></button>}
             </div>

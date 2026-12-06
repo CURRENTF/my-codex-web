@@ -20,7 +20,18 @@ if (args[0] !== 'acp' || args.includes('--agent')) process.exit(9);
 const reply = (id, result) => send({ jsonrpc: '2.0', id, result });
 const error = (id, message) => send({ jsonrpc: '2.0', id, error: { code: -32602, message } });
 const done = (id) => reply(id, { stopReason: 'end_turn' });
-let sessionId, historyFile, model, mode, watcher, heldPrompt;
+const splitThinking = process.env.CODEX_WEB_AGY_FIXTURE_THINKING === '1';
+const nativeModels = [
+  { value: 'fixture-model', name: 'Fixture model', efforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'medium' },
+  { value: 'fixture-alternate', name: 'Agy alternate', efforts: ['low', 'high'], defaultEffort: 'high' },
+];
+let sessionId, historyFile, model, mode, effort, watcher, heldPrompt;
+const selectedModel = () => nativeModels.find((option) => option.value === model);
+const config = () => splitThinking ? { configOptions: [
+  { id: 'model', currentValue: model, options: nativeModels.map(({ value, name }) => ({ value, name })) },
+  { id: 'thought_level', currentValue: effort, options: selectedModel().efforts.map((value) => ({ value })) },
+  { id: 'mode', currentValue: mode },
+] } : {};
 let history = [];
 const update = (sessionUpdate, fields = {}) => send({
   jsonrpc: '2.0', method: 'session/update', params: { sessionId, update: { sessionUpdate, ...fields } },
@@ -38,12 +49,25 @@ for await (const line of createInterface({ input: process.stdin })) {
     historyFile = `.fixture-agy-${sessionId}.json`;
     if (params.sessionId) history = JSON.parse(readFileSync(historyFile, 'utf8'));
     else writeFileSync(historyFile, '[]');
-    reply(id, { sessionId });
+    if (splitThinking) {
+      model = nativeModels[0].value;
+      effort = nativeModels[0].defaultEffort;
+    }
+    reply(id, { sessionId, ...config() });
   }
   if (method === 'session/set_config_option') {
-    if (params.configId === 'model') model = params.value;
+    if (params.configId === 'model') {
+      const option = nativeModels.find(({ value }) => value === params.value);
+      if (splitThinking && !option) { error(id, 'Unknown base model'); continue; }
+      model = params.value;
+      effort = option?.defaultEffort;
+    }
+    if (params.configId === 'thought_level') {
+      if (!splitThinking || !selectedModel().efforts.includes(params.value)) { error(id, 'Unsupported thinking level'); continue; }
+      effort = params.value;
+    }
     if (params.configId === 'mode') mode = params.value;
-    reply(id, {});
+    reply(id, config());
   }
   if (method === 'session/cancel') clearInterval(watcher);
   if (method !== 'session/prompt') continue;
@@ -133,6 +157,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   tool(toolId, 'read_file', 'in_progress', { rawInput: { Path: 'README.md' } });
   tool(toolId, 'read_file', 'completed', { rawOutput: 'file contents' });
   if (image) message('Saw the image');
+  else if (splitThinking && text === 'hello') message(`Configured ${model} / ${effort}`);
   else if (text === 'permission-mode') message(args.includes('--dangerously-skip-permissions') ? 'FULL_ACCESS\n' : 'ACCEPT_EDITS\n');
   else if (text === 'recall') message(history[0] + '\n');
   else { message('hello 世界\u2028agy'); message('\n'); }

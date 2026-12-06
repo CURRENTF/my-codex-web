@@ -1,5 +1,6 @@
 import { createReadStream } from "node:fs";
 import type { Writable } from "node:stream";
+import type { ModelOption } from "@codex-web/shared-types";
 import { AppError } from "../infra/app-error.js";
 
 export interface AgyImage {
@@ -10,6 +11,12 @@ export interface AgyImage {
 interface PendingRequest {
   resolve: (value: any) => void;
   reject: (error: Error) => void;
+}
+
+interface ConfigOption {
+  id: string;
+  currentValue?: string;
+  options?: Array<{ value: string; name?: string; description?: string }>;
 }
 
 type PromptResult = { status: "SUCCESS" | "ERROR"; error?: string };
@@ -41,7 +48,7 @@ export class AgyAcpSession {
   private sessionId?: string;
   private ready = false;
   private supportsImages = false;
-  private model?: string;
+  private config: ConfigOption[] = [];
   private closed = false;
   private stepIndex = 0;
   private responseIndex?: number;
@@ -64,19 +71,45 @@ export class AgyAcpSession {
       throw new Error("agy ACP 未返回预期的原生会话 ID。");
     }
     this.sessionId = sessionId;
+    if (Array.isArray(session.configOptions)) this.config = session.configOptions;
     this.publish({ event: "init", conversation_id: sessionId });
-    await this.request("session/set_config_option", { sessionId, configId: "mode", value: "accept-edits" });
     return sessionId;
   }
 
-  async prompt(content: string, images: readonly AgyImage[], model?: string, nativeId?: string, context?: string): Promise<void> {
-    this.ready = false;
-    const sessionId = this.sessionId ?? await this.open(nativeId);
-    if (images.length && !this.supportsImages) throw new Error("当前 agy CLI 的 ACP 接口不支持图片，请更新 agy。");
-    if (model && model !== this.model) {
-      await this.request("session/set_config_option", { sessionId, configId: "model", value: model });
-      this.model = model;
+  async describeModels(): Promise<ModelOption[]> {
+    await this.open();
+    const catalog = this.config.find((option) => option.id === "model");
+    const models: ModelOption[] = [];
+    for (const option of catalog?.options ?? []) {
+      if (option.value !== this.config.find((entry) => entry.id === "model")?.currentValue) await this.setConfig("model", option.value);
+      const thought = this.config.find((entry) => entry.id === "thought_level");
+      const efforts = thought?.options?.map(({ value, description }) => ({ effort: value, description })) ?? [];
+      models.push({
+        id: option.value, model: option.value, displayName: option.name ?? option.value, description: option.description ?? "agy CLI",
+        isDefault: option.value === catalog?.currentValue, defaultReasoning: efforts.find(({ effort }) => effort === thought?.currentValue)?.effort ?? efforts[0]?.effort ?? "default",
+        supportedReasoning: efforts.length ? efforts : [{ effort: "default" }], serviceTiers: [], defaultServiceTier: null, inputModalities: ["text"],
+      });
     }
+    return models.some((model) => model.defaultReasoning !== "default") ? models : [];
+  }
+
+  private async setConfig(configId: string, value: string): Promise<void> {
+    const response = await this.request("session/set_config_option", { sessionId: this.sessionId, configId, value });
+    if (Array.isArray(response.configOptions)) this.config = response.configOptions;
+    else this.config = [...this.config.filter((option) => option.id !== configId), { id: configId, currentValue: value }];
+  }
+
+  async prompt(content: string, images: readonly AgyImage[], settings: { model: string | null; reasoning: string | null }, nativeId?: string, context?: string): Promise<void> {
+    this.ready = false;
+    let sessionId = this.sessionId;
+    if (!sessionId) {
+      sessionId = await this.open(nativeId);
+      await this.setConfig("mode", "accept-edits");
+    }
+    if (images.length && !this.supportsImages) throw new Error("当前 agy CLI 的 ACP 接口不支持图片，请更新 agy。");
+    const { model, reasoning } = settings;
+    if (model && model !== this.config.find((option) => option.id === "model")?.currentValue) await this.setConfig("model", model);
+    if (reasoning && reasoning !== "default" && reasoning !== this.config.find((option) => option.id === "thought_level")?.currentValue) await this.setConfig("thought_level", reasoning);
     this.ready = true;
     await this.submitPrompt(sessionId, content, images, false, context);
   }

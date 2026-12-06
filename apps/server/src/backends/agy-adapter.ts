@@ -1,8 +1,8 @@
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
-import type {
-  AdapterEvent, AttachmentReference, BackendOption, ListSessionsInput, ModelOption, SessionCost,
-  SessionItem, SessionSettings, SessionThread, SessionTurn, UserMessagePart,
+import {
+  resolveAgyModel, type AdapterEvent, type AttachmentReference, type BackendOption, type ListSessionsInput, type ModelOption, type SessionCost,
+  type SessionItem, type SessionSettings, type SessionThread, type SessionTurn, type UserMessagePart,
 } from "@codex-web/shared-types";
 import { AppError } from "../infra/app-error.js";
 import { imageMimeFromName } from "../persistence/attachment-store.js";
@@ -113,6 +113,8 @@ export class AgyAdapter extends EventEmitter {
   describe(refresh = false): Promise<BackendOption> { return this.catalog.describe(refresh); }
   describeForBootstrap(): BackendOption { return this.catalog.describeForBootstrap(); }
   private async probe(): Promise<BackendOption> {
+    const acpModels = await AgyProcess.probeModels(this.command).catch(() => []);
+    if (acpModels.length) return { id: "agy", name: "agy", available: true, models: acpModels };
     const [list, current] = await Promise.all([agyQuery(this.command, this.directory, ["models"]), agyQuery(this.command, this.directory, ["-p", "/model"])]);
     const models: ModelOption[] = (list?.models ?? []).filter((m: any) => typeof m.id === "string" && m.id).map((m: any) => ({
       id: m.id, model: m.id, displayName: m.label ?? m.id, description: "agy CLI", isDefault: m.id === current?.id,
@@ -127,7 +129,14 @@ export class AgyAdapter extends EventEmitter {
   private assertSettings(settings: Partial<SessionSettings>) {
     if (settings.accessMode && settings.accessMode !== "fullAccess") unsupported("Codex 沙箱权限；agy 仅支持 Full Access");
     if (settings.serviceTier) unsupported("Fast / service tier");
-    if (settings.reasoning && settings.reasoning !== "default") unsupported("自定义 effort；使用 agy 模型默认值");
+  }
+  private selectModel(settings: SessionSettings, models: ModelOption[]): SessionSettings {
+    const selected = resolveAgyModel(models, settings.model, settings.reasoning);
+    if (!selected) throw new AppError(400, null, "agy 模型不可用，请重新选择。");
+    if (!selected.model.supportedReasoning.some(({ effort }) => effort === selected.reasoning)) {
+      throw new AppError(400, null, "agy 当前模型不支持所选思考强度，请重新选择。");
+    }
+    return { ...settings, model: selected.model.model, reasoning: selected.reasoning };
   }
   async startSession(cwd: string, settings: SessionSettings, ephemeral = false, threadSource = "codex-web") {
     return this.createSession(cwd, settings, ephemeral, threadSource);
@@ -139,14 +148,14 @@ export class AgyAdapter extends EventEmitter {
     const catalog = await this.describe();
     if (!catalog.available) throw new Error(catalog.message);
     const model = settings.model ?? (catalog.models.find((m) => m.isDefault) ?? catalog.models[0])?.model;
-    if (!catalog.models.some((m) => m.model === model)) throw new Error("agy 模型不可用，请重新选择。");
+    const selected = this.selectModel({ backend: "agy", model: model ?? null, reasoning: settings.reasoning, serviceTier: null, accessMode: "fullAccess" }, catalog.models);
     const now = Math.floor(Date.now() / 1000), id = `agy:${randomUUID()}`;
     const firstMessage = history[0]?.items.find((item) => item.type === "userMessage");
     const preview = firstMessage?.type === "userMessage" ? firstMessage.content.find((part) => part.text)?.text?.slice(0, 160) ?? "" : "";
     const saved: SavedSession = {
       thread: { id, cwd, name: null, preview: ephemeral ? "" : preview, createdAt: now, updatedAt: now, ephemeral,
         forkedFromId: parentId, turns: ephemeral ? [] : history },
-      settings: { backend: "agy", model: model!, reasoning: "default", serviceTier: null, accessMode: "fullAccess" },
+      settings: selected,
       threadSource, archived: false,
       ...(history.length && (ephemeral ? { sideContext: inheritedContext(history) } : { inheritedTurns: history.length })),
     };
@@ -180,7 +189,13 @@ export class AgyAdapter extends EventEmitter {
   async readSession(id: string) { return structuredClone(this.require(id).thread); }
   async resumeSession(id: string, settings?: Partial<SessionSettings>) {
     const saved = this.require(id);
-    if (!this.live.get(id)?.turn && settings) { this.assertSettings(settings); saved.settings = { ...saved.settings, ...settings, backend: "agy" }; this.save(saved); }
+    if (!this.live.get(id)?.turn && settings) {
+      this.assertSettings(settings);
+      const next = { ...saved.settings, ...settings, backend: "agy" as const };
+      const selection = resolveAgyModel(this.describeForBootstrap().models, next.model, next.reasoning);
+      saved.settings = selection ? { ...next, model: selection.model.model, reasoning: selection.reasoning } : next;
+      this.save(saved);
+    }
     return { thread: structuredClone(saved.thread), settings: { ...saved.settings } };
   }
   async listSessions(input: ListSessionsInput = {}) {
@@ -193,16 +208,19 @@ export class AgyAdapter extends EventEmitter {
   async startTurn(id: string, _cwd: string, text: string, settings: SessionSettings, clientId: string, skills: readonly unknown[] = [], attachments: readonly AttachmentReference[] = []) {
     if (this.disposed) throw new Error("agy backend stopped");
     if (skills.length) unsupported("Web Skill 选择；可使用 agy 原生 Skill 命令");
-    if (this.live.get(id)?.turn) throw Object.assign(new Error("agy session already running"), { statusCode: 409 });
     this.assertSettings(settings);
+    const catalog = await this.describe();
+    if (this.disposed) throw new Error("agy backend stopped");
+    if (this.live.get(id)?.turn) throw Object.assign(new Error("agy session already running"), { statusCode: 409 });
     const { content, images, item } = agyMessage(text, clientId, attachments);
     const saved = this.require(id);
     const context = saved.sideContext ?? (saved.inheritedTurns ? inheritedContext(saved.thread.turns.slice(0, saved.inheritedTurns)) : undefined);
-    saved.settings = { ...saved.settings, ...settings, backend: "agy" };
+    const next = { ...saved.settings, ...settings, backend: "agy" as const };
+    saved.settings = catalog.available ? this.selectModel(next, catalog.models) : next;
     saved.thread.preview ||= text.slice(0, 160);
     const live = this.live.get(id) ?? this.open(saved);
     const turn = this.beginTurn(saved, live, [item]);
-    live.process.prompt(content, images, saved.settings.model ?? undefined, saved.nativeId, context);
+    live.process.prompt(content, images, saved.settings, saved.nativeId, context);
     return { turn: structuredClone(turn) };
   }
 

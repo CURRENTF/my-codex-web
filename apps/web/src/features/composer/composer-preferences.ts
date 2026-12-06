@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { BackendId, ModelOption } from "@codex-web/shared-types";
+import { resolveAgyModel, type BackendId, type ModelOption } from "@codex-web/shared-types";
 
 interface ModelDefaults { defaultModel: string | null; defaultReasoning: string | null }
 type BackendDefaults = Partial<Record<Exclude<BackendId, "codex">, ModelDefaults>>;
@@ -53,9 +53,10 @@ export function modelDefaultsForBackend(preferences: ModelDefaults & { backendDe
 export function sessionCreationDefaults(preferences: ModelDefaults & { backendDefaults?: BackendDefaults }, models: ModelOption[], backend: BackendId = "codex"): { model?: string; reasoning?: string } {
   const defaults = modelDefaultsForBackend(preferences, backend);
   if (!defaults.defaultModel) return {};
-  const model = models.find((item) => item.model === defaults.defaultModel || item.id === defaults.defaultModel);
+  const agySelection = backend === "agy" ? resolveAgyModel(models, defaults.defaultModel, defaults.defaultReasoning) : undefined;
+  const model = agySelection?.model ?? models.find((item) => item.model === defaults.defaultModel || item.id === defaults.defaultModel);
   if (!model) throw new Error("默认模型当前不可用，请在设置中重新选择默认模型。");
-  const reasoning = defaults.defaultReasoning ?? model.defaultReasoning;
+  const reasoning = agySelection?.reasoning ?? defaults.defaultReasoning ?? model.defaultReasoning;
   if (!model.supportedReasoning.some((item) => item.effort === reasoning)) throw new Error("默认 effort 当前不可用，请在设置中重新选择默认 effort。");
   return { model: model.model, reasoning };
 }

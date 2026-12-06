@@ -23,8 +23,28 @@ async function settled(agy: AgyAdapter, id: string) {
   await vi.waitFor(async () => expect((await agy.readSession(id)).turns.at(-1)?.status).not.toBe("inProgress"));
   return (await agy.readSession(id)).turns.at(-1)!;
 }
-afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  vi.unstubAllEnvs();
+});
 describe("agy backend", () => {
+  it("restores a compound model selection and sets thinking separately after resume", async () => {
+    vi.stubEnv("CODEX_WEB_AGY_FIXTURE_THINKING", "1");
+    const { agy, directory, id } = await setup();
+    const legacy = { ...settings, model: "fixture-model-low" };
+    const resumed = await agy.resumeSession(id, legacy);
+    expect(resumed.settings).toMatchObject({ model: "fixture-model", reasoning: "low" });
+    await agy.startTurn(id, directory, "hello", legacy, "legacy");
+    expect((await settled(agy, id)).items).toContainEqual(expect.objectContaining({ type: "agentMessage", text: "Configured fixture-model / low" }));
+    await agy.stop();
+    const restored = new AgyAdapter(directory, fixture);
+    cleanups.push(() => restored.stop());
+    expect((await restored.resumeSession(id)).settings).toMatchObject({ model: "fixture-model", reasoning: "low" });
+    const alternate = { ...settings, model: "fixture-alternate", reasoning: "low" };
+    await restored.startTurn(id, directory, "hello", alternate, "alternate");
+    expect((await settled(restored, id)).items).toContainEqual(expect.objectContaining({ type: "agentMessage", text: "Configured fixture-alternate / low" }));
+    await expect(restored.startTurn(id, directory, "hello", { ...alternate, reasoning: "xhigh" }, "invalid")).rejects.toThrow("不支持所选思考强度");
+  });
   it("streams tools and text and resumes the exact native conversation after restart", async () => {
     const { agy, directory, id } = await setup();
     const events: AdapterEvent[] = []; agy.on("event", (event) => events.push(event));

@@ -95,7 +95,7 @@ export class SessionSettingsStore {
       if (!current || !snapshot || !isUnmaterializedSessionReadError(error)) throw error;
       return { thread: snapshot, settings: current };
     }
-    const settings = resolveSessionSettings(project, {}, current ?? {
+    const settings = sessionBackend(threadId) === "agy" ? resumed.settings : resolveSessionSettings(project, {}, current ?? {
       model: mapping.last_model ?? resumed.settings.model,
       reasoning: mapping.last_reasoning ?? resumed.settings.reasoning,
       serviceTier: mapping.has_last_service_tier === 1 ? mapping.last_service_tier : resumed.settings.serviceTier ?? null,

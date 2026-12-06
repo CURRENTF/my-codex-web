@@ -7,6 +7,8 @@ import path from "node:path";
 // pointing to tests/fixtures/{pi-rpc,agy-cli}.mjs. No model calls are made.
 test("switches empty-session backends and creates without waiting for catalog or history reads", async ({ page }) => {
   test.skip(process.env.CODEX_WEB_E2E_FIXTURE_BACKENDS !== "1", "Requires isolated pi and agy CLI fixtures");
+  const splitThinking = process.env.CODEX_WEB_AGY_FIXTURE_THINKING === "1";
+  const thinking = page.getByRole("button", { name: "Reasoning effort", exact: true });
   const directory = await realpath(await mkdtemp(path.join(os.tmpdir(), "web-backend-e2e-")));
   let releaseReads = () => {};
   const readGate = new Promise<void>((resolve) => { releaseReads = resolve; });
@@ -74,7 +76,7 @@ test("switches empty-session backends and creates without waiting for catalog or
     await expect(page.getByRole("menuitemradio")).toContainText("Full Access");
     await page.screenshot({ path: test.info().outputPath("agy-permissions.png") });
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("button", { name: "Reasoning effort", exact: true })).toHaveCount(0);
+    await expect(thinking).toHaveCount(splitThinking ? 1 : 0);
     await expect(page.getByRole("textbox", { name: "消息", exact: true })).toHaveValue("keep my draft");
     await expect(page.locator(".attachment-chip.file")).toContainText("draft.txt");
     await expect(page.locator(".attachment-chip img[alt='draft.png']")).toBeVisible();
@@ -117,6 +119,10 @@ test("switches empty-session backends and creates without waiting for catalog or
     await expect(page.getByRole("button", { name: "新 Session 默认 effort", exact: true })).toHaveCount(0);
     await defaultModel.click();
     await page.getByRole("menuitemradio", { name: /Agy alternate/ }).click();
+    if (splitThinking) {
+      await page.getByRole("button", { name: "新 Session 默认 effort", exact: true }).click();
+      await page.getByRole("menuitemradio", { name: "low", exact: true }).click();
+    }
     await defaultBackend.click();
     await page.getByRole("menuitemradio", { name: "Codex", exact: true }).click();
     await expect(defaultModel).toHaveText("使用项目默认");
@@ -130,11 +136,22 @@ test("switches empty-session backends and creates without waiting for catalog or
     await expect(page.getByRole("button", { name: "模型", exact: true })).toContainText("Pi alternate");
     await selector.getByRole("button", { name: "使用 agy 后端" }).click();
     await expect(page.getByRole("button", { name: "模型", exact: true })).toContainText("Agy alternate");
+    if (splitThinking) {
+      await expect(thinking).toHaveText("Low");
+      await thinking.click();
+      await expect(page.getByRole("menuitemradio")).toHaveCount(2);
+      await page.keyboard.press("Escape");
+    }
 
     // Refreshing a changed catalog must not reset an unsent model selection.
     const modelButton = page.getByRole("button", { name: "模型", exact: true });
     await modelButton.click();
     await page.getByRole("menuitemradio", { name: /Fixture model/ }).click();
+    if (splitThinking) {
+      await expect(thinking).toHaveText("Medium");
+      await thinking.click();
+      await page.getByRole("menuitemradio", { name: "Xhigh", exact: true }).click();
+    }
     await page.getByRole("textbox", { name: "消息", exact: true }).fill("keep model and draft");
     let refreshes = 0;
     await page.route("**/api/backends/agy?refresh=1", async (route) => {
@@ -158,6 +175,7 @@ test("switches empty-session backends and creates without waiting for catalog or
     await page.getByRole("textbox", { name: "消息", exact: true }).fill("hello");
     await page.getByRole("button", { name: "发送或执行命令", exact: true }).click();
     await expect(page.locator(".user-message").filter({ hasText: "hello" })).toBeVisible();
+    if (splitThinking) await expect(page.getByText("Configured fixture-model / xhigh", { exact: true })).toBeVisible();
     await expect(page.locator(".session-header .breadcrumb strong")).toHaveText("AGY Native Title");
     await expect(page.locator(".sidebar").getByText("AGY Native Title", { exact: true })).toBeVisible();
     await expect(selector).toHaveCount(0);

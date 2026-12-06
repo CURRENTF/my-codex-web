@@ -123,9 +123,10 @@ describe("Composer submission intent", () => {
     expect(sessionPaneSource).toContain("父 Session 的排队内容不会带入");
   });
 
-  it("prefers high reasoning for models that support it", () => {
+  it("prefers high reasoning and uses agy's native defaults", () => {
     expect(composerSource).toMatch(/function preferredReasoningForModel[\s\S]*item\.effort === "high"[\s\S]*model\?\.defaultReasoning/);
-    expect(composerSource).toContain("const nextReasoning = preferredReasoningForModel(option)");
+    expect(composerSource).toContain('if (backend === "agy") return model?.defaultReasoning ?? "";');
+    expect(composerSource).toContain("const nextReasoning = preferredReasoningForModel(option, backend)");
     expect(composerSource).toContain("setReasoning(nextReasoning)");
   });
 
