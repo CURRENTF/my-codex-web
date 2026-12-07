@@ -1,7 +1,8 @@
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
 import {
-  resolveAgyModel, type AdapterEvent, type AttachmentReference, type BackendOption, type ListSessionsInput, type ModelOption, type SessionCost,
+  resolveAgyModel, type AccountRateLimits, type AccountRateLimitWindow, type AdapterEvent, type AsyncUserInputQuestion,
+  type AttachmentReference, type BackendOption, type ListSessionsInput, type ModelOption, type SessionCost,
   type SessionItem, type SessionSettings, type SessionThread, type SessionTurn, type UserMessagePart,
 } from "@codex-web/shared-types";
 import { AppError } from "../infra/app-error.js";
@@ -26,9 +27,79 @@ interface LiveSession {
   stopping: boolean;
   activeTools: Set<number>;
   idleToolUpdates: Map<number, any>;
+  pendingQuestions?: AsyncUserInputQuestion[];
   settleTimer?: NodeJS.Timeout;
 }
 const unsupported = (feature: string): never => { throw new AppError(400, null, `agy 暂不支持 ${feature}`); };
+
+function parseAgyWindowMins(window: unknown): number | null {
+  if (typeof window !== "string") return null;
+  const normalized = window.trim().toLowerCase();
+  if (normalized === "weekly") return 10_080;
+  const match = /^(\d+)([mhd])$/.exec(normalized);
+  if (!match) return null;
+  const count = Number(match[1]);
+  if (!Number.isFinite(count) || count <= 0) return null;
+  return match[2] === "d" ? count * 1_440 : match[2] === "h" ? count * 60 : count;
+}
+
+function parseAgyResetTime(value: unknown): number | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 1_000) : null;
+}
+
+function projectAgyRateLimits(data: any): AccountRateLimits {
+  const groups = Array.isArray(data?.groups) ? data.groups : [];
+  const limits: AccountRateLimits["limits"] = [];
+  for (const [index, group] of groups.entries()) {
+    const buckets = Array.isArray(group?.buckets) ? group.buckets : [];
+    const windows = buckets.flatMap((bucket: any): AccountRateLimitWindow[] => {
+      if (typeof bucket?.remaining_fraction !== "number" || !Number.isFinite(bucket.remaining_fraction)) return [];
+      const remaining = Math.max(0, Math.min(1, bucket.remaining_fraction));
+      return [{
+        usedPercent: Number(((1 - remaining) * 100).toFixed(2)),
+        windowDurationMins: parseAgyWindowMins(bucket.window),
+        resetsAt: parseAgyResetTime(bucket.reset_time),
+      }];
+    }).sort((left: AccountRateLimitWindow, right: AccountRateLimitWindow) =>
+      (left.windowDurationMins ?? Number.MAX_SAFE_INTEGER) - (right.windowDurationMins ?? Number.MAX_SAFE_INTEGER));
+    if (!windows.length) continue;
+    limits.push({
+      id: typeof group?.name === "string" && group.name.trim() ? `agy:${group.name.trim()}` : `agy:${index}`,
+      name: typeof group?.name === "string" && group.name.trim() ? group.name.trim() : null,
+      primary: windows[0] ?? null,
+      secondary: windows[1] ?? null,
+    });
+  }
+  return limits.length ? { status: "available", limits } : { status: "unavailable", limits: [] };
+}
+
+function extractAgyQuestions(parameters: unknown): AsyncUserInputQuestion[] {
+  const list = (parameters as { questions?: unknown } | null)?.questions;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((entry): AsyncUserInputQuestion[] => {
+    if (!entry || typeof entry !== "object") return [];
+    const record = entry as { question?: unknown; options?: unknown; is_multi_select?: unknown };
+    const title = typeof record.question === "string" ? record.question.trim() : "";
+    if (!title) return [];
+    const options = Array.isArray(record.options)
+      ? record.options.filter((item): item is string => typeof item === "string" && item.trim().length > 0).map((item) => item.trim())
+      : [];
+    return [{
+      title,
+      ...(options.length ? { options } : {}),
+      ...(record.is_multi_select === true ? { multiSelect: true } : {}),
+    }];
+  });
+}
+
+function formatAgyQuestionsText(questions: readonly AsyncUserInputQuestion[]): string {
+  return questions.map((question) => [
+    question.title,
+    ...(question.options ?? []).map((option, index) => `- [${index + 1}] ${option}`),
+  ].join("\n")).join("\n\n");
+}
 
 function agyMessage(text: string, clientId: string, attachments: readonly AttachmentReference[]) {
   const images = attachments.filter((a) => a.kind === "image").map((a) => {
@@ -276,6 +347,13 @@ export class AgyAdapter extends EventEmitter {
       return;
     }
     if (event.event === "usage") {
+      if (typeof event.used === "number" && Number.isFinite(event.used)) {
+        this.publish({
+          type: "tokenUsageUpdated",
+          threadId: saved.thread.id,
+          contextUsage: { usedTokens: event.used, maxTokens: typeof event.size === "number" && event.size > 0 ? event.size : null },
+        });
+      }
       if (live.turn && live.automatic && !live.activeTools.size) {
         // ACP sends usage after an unsolicited reply. A tool call may follow in the same model step.
         clearTimeout(live.settleTimer);
@@ -307,11 +385,28 @@ export class AgyAdapter extends EventEmitter {
     const itemId = `${turn.id}:${step.step_index}`, existing = turn.items.find((i) => i.id === itemId);
     const done = step.state !== "ACTIVE";
     if (step.step_type === "agent_response" && typeof step.text_delta === "string") {
-      this.upsert(saved, turn, { type: "agentMessage", id: itemId, text: (existing?.type === "agentMessage" ? existing.text : "") + step.text_delta }, done);
+      const existingAgent = existing?.type === "agentMessage" ? existing : undefined;
+      const questions = existingAgent?.questions ?? live.pendingQuestions;
+      if (live.pendingQuestions) live.pendingQuestions = undefined;
+      this.upsert(saved, turn, {
+        type: "agentMessage",
+        id: itemId,
+        text: (existingAgent?.text ?? "") + step.text_delta,
+        ...(questions?.length ? { delivery: "async" as const, questions } : {}),
+      }, done);
     } else if (step.step_type === "tool") {
       const tool = step.tool_info;
+      const isAskQuestion = tool?.toolName === "ask_question" || tool?.name === "Run ask_question";
       if (done) live.activeTools.delete(step.step_index);
       else if (tool?.parameters?.IsDaemon !== true) live.activeTools.add(step.step_index);
+      if (isAskQuestion) {
+        const questions = extractAgyQuestions(tool?.parameters);
+        if (!done && questions.length) live.pendingQuestions = questions;
+        if (done) {
+          live.pendingQuestions = undefined;
+          this.clearResolvedQuestions(saved, turn.id, questions.map((question) => question.title));
+        }
+      }
       const details = [tool?.parameters ? JSON.stringify(tool.parameters, null, 2) : "",
         typeof tool?.output === "string" ? tool.output : tool?.output ? JSON.stringify(tool.output) : "",
       ].filter(Boolean).join("\n") || (existing?.type === "genericToolCall" ? existing.details : "");
@@ -319,6 +414,27 @@ export class AgyAdapter extends EventEmitter {
         status: step.state === "ERROR" ? "failed" : step.state === "CANCELLED" ? "interrupted" : done ? "completed" : "inProgress", details,
       }, done);
     }
+  }
+
+  private clearResolvedQuestions(saved: SavedSession, currentTurnId: string, titles: readonly string[]): void {
+    const resolved = new Set(titles.map((title) => title.trim()).filter(Boolean));
+    let changed = false;
+    for (const previousTurn of saved.thread.turns) {
+      if (previousTurn.id === currentTurnId) continue;
+      for (const item of previousTurn.items) {
+        if (item.type !== "agentMessage" || item.delivery !== "async" || !item.questions?.length) continue;
+        const remaining = resolved.size ? item.questions.filter((question) => !resolved.has(question.title.trim())) : [];
+        if (remaining.length === item.questions.length) continue;
+        const updated: SessionItem = remaining.length
+          ? { ...item, questions: remaining }
+          : { type: "agentMessage", id: item.id, text: item.text };
+        const index = previousTurn.items.indexOf(item);
+        previousTurn.items[index] = updated;
+        this.publish({ type: "itemUpserted", threadId: saved.thread.id, turnId: previousTurn.id, item: updated, completed: true });
+        changed = true;
+      }
+    }
+    if (changed) this.save(saved);
   }
 
   private complete(saved: SavedSession, live: LiveSession, result?: { status: string; error?: string }) {
@@ -348,6 +464,18 @@ export class AgyAdapter extends EventEmitter {
     const turn = live.turn;
     if (!turn) return;
     clearTimeout(live.settleTimer);
+    if (status === "completed" && live.pendingQuestions?.length) {
+      const questions = live.pendingQuestions;
+      live.pendingQuestions = undefined;
+      this.upsert(saved, turn, {
+        type: "agentMessage",
+        id: `${turn.id}:ask_question`,
+        text: formatAgyQuestionsText(questions),
+        delivery: "async",
+        questions,
+      }, true);
+    }
+    live.pendingQuestions = undefined;
     if (message) this.recordTurnError(saved, turn, message);
     turn.status = status; turn.completedAt = Math.floor(Date.now() / 1000);
     turn.durationMs = (turn.completedAt - (turn.startedAt ?? turn.completedAt)) * 1000;
@@ -389,6 +517,15 @@ export class AgyAdapter extends EventEmitter {
     if (this.records.get(id)?.thread.ephemeral) this.records.delete(id);
   }
   async getGoal(_id: string) { return null; }
+  async readAccountRateLimits(): Promise<AccountRateLimits> {
+    if (this.disposed) return { status: "unavailable", limits: [] };
+    try {
+      const data = await agyQuery(this.command, this.directory, ["usage"]);
+      return projectAgyRateLimits(data);
+    } catch {
+      return { status: "unavailable", limits: [] };
+    }
+  }
   async readSessionCost(id: string): Promise<SessionCost> { this.require(id); return { threadId: id, status: "unsupported", source: "agy", estimatedUsd: null, groups: [], notes: ["agy CLI 未提供可靠的会话美元费用。"] }; }
   // ACP can deliver the native title after the first prompt has finished.
   async generateSessionTitle(_cwd: string, _text: string, _outcome?: string) { return null; }

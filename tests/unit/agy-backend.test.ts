@@ -165,6 +165,52 @@ describe("agy backend", () => {
     expect(() => router.startReview(id, { type: "uncommittedChanges" })).toThrow("agy 暂不支持");
     expect((await router.readSessionCost(id)).status).toBe("unsupported");
   });
+  it("reads agy account quota rate limits and handles missing CLI gracefully", async () => {
+    const { agy, directory } = await setup();
+    const limits = await agy.readAccountRateLimits();
+    expect(limits).toEqual({
+      status: "available",
+      limits: [
+        {
+          id: "agy:Gemini Models",
+          name: "Gemini Models",
+          primary: { usedPercent: 12.7, windowDurationMins: 300, resetsAt: Math.floor(Date.parse("2026-12-07T09:33:19Z") / 1_000) },
+          secondary: { usedPercent: 25.5, windowDurationMins: 10_080, resetsAt: Math.floor(Date.parse("2026-12-13T03:22:21Z") / 1_000) },
+        },
+        {
+          id: "agy:Claude and GPT models",
+          name: "Claude and GPT models",
+          primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: null },
+          secondary: { usedPercent: 4.9, windowDurationMins: 10_080, resetsAt: Math.floor(Date.parse("2026-12-10T08:34:53Z") / 1_000) },
+        },
+      ],
+    });
+    const missing = new AgyAdapter(path.join(directory, "missing-usage"), "/nonexistent/agy");
+    expect(await missing.readAccountRateLimits()).toEqual({ status: "unavailable", limits: [] });
+  });
+  it("projects ask_question into persisted async questions, reports context usage, and clears resolved questions on reply", async () => {
+    const { agy, directory, id } = await setup();
+    const events: AdapterEvent[] = []; agy.on("event", (event) => events.push(event));
+    await agy.startTurn(id, directory, "ask-question", settings, "ask-1");
+    const firstTurn = await settled(agy, id);
+    expect(firstTurn.status).toBe("completed");
+    expect(events).toContainEqual({ type: "tokenUsageUpdated", threadId: id, contextUsage: { usedTokens: 12345, maxTokens: 1048576 } });
+    expect(firstTurn.items).toContainEqual(expect.objectContaining({
+      type: "agentMessage",
+      delivery: "async",
+      questions: [
+        { title: "Choose runtime", options: ["Node", "Bun"] },
+        { title: "Pick features", options: ["Usage", "Questions"], multiSelect: true },
+      ],
+    }));
+    await agy.startTurn(id, directory, "Node and both features", settings, "ask-2");
+    const secondTurn = await settled(agy, id);
+    expect(secondTurn.status).toBe("completed");
+    expect(secondTurn.items).toContainEqual(expect.objectContaining({ type: "agentMessage", text: "Answered: Node and both features" }));
+    const updatedFirst = (await agy.readSession(id)).turns[0]!;
+    const questionMessage = updatedFirst.items.find((item) => item.type === "agentMessage");
+    expect(questionMessage?.type === "agentMessage" ? questionMessage.questions : undefined).toBeUndefined();
+  });
   it("marks missing CLI unavailable without exposing diagnostics", async () => {
     const { directory } = await setup();
     const missing = new AgyAdapter(path.join(directory, "missing"), "/nonexistent/agy");

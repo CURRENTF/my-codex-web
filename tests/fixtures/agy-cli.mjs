@@ -11,6 +11,19 @@ if (args.includes('models')) {
   send({ status: 'SUCCESS', command: { data: { models: [{ id: 'fixture-model', label: 'Fixture model' }, { id: 'fixture-alternate', label: 'Agy alternate' }] } } });
   process.exit(0);
 }
+if (args.includes('usage')) {
+  send({ status: 'SUCCESS', command: { data: { groups: [
+    { name: 'Gemini Models', buckets: [
+      { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.745, reset_time: '2026-12-13T03:22:21Z' },
+      { id: 'gemini-5h', window: '5h', remaining_fraction: 0.873, reset_time: '2026-12-07T09:33:19Z' },
+    ] },
+    { name: 'Claude and GPT models', buckets: [
+      { id: '3p-weekly', window: 'weekly', remaining_fraction: 0.951, reset_time: '2026-12-10T08:34:53Z' },
+      { id: '3p-5h', window: '5h', remaining_fraction: 1, reset_time: '1970-01-01T00:00:00Z' },
+    ] },
+  ] } } });
+  process.exit(0);
+}
 if (args.includes('-p')) {
   send({ status: 'SUCCESS', command: { data: { id: 'fixture-model' } } });
   process.exit(0);
@@ -25,7 +38,7 @@ const nativeModels = [
   { value: 'fixture-model', name: 'Fixture model', efforts: ['low', 'medium', 'high', 'xhigh'], defaultEffort: 'medium' },
   { value: 'fixture-alternate', name: 'Agy alternate', efforts: ['low', 'high'], defaultEffort: 'high' },
 ];
-let sessionId, historyFile, model, mode, effort, watcher, heldPrompt;
+let sessionId, historyFile, model, mode, effort, watcher, heldPrompt, pendingAskQuestion;
 const selectedModel = () => nativeModels.find((option) => option.value === model);
 const config = () => splitThinking ? { configOptions: [
   { id: 'model', currentValue: model, options: nativeModels.map(({ value, name }) => ({ value, name })) },
@@ -127,6 +140,29 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (text === 'denied-command' || text === 'recovered-tool-error') {
     tool(randomUUID(), 'run_command', 'failed', { rawOutput: { error: 'user denied permission to run command: printf probe' } });
     if (text === 'recovered-tool-error') message('Explained the denied operation.');
+    done(id);
+    continue;
+  }
+  if (text === 'ask-question') {
+    const askId = randomUUID();
+    const rawInput = { questions: [
+      { question: 'Choose runtime', options: ['Node', 'Bun'], is_multi_select: false },
+      { question: 'Pick features', options: ['Usage', 'Questions'], is_multi_select: true },
+    ] };
+    pendingAskQuestion = { id: askId, rawInput };
+    tool(askId, 'Run ask_question', 'in_progress', { name: 'ask_question', rawInput });
+    tool(askId, 'Run ask_question', 'pending', { name: 'ask_question', rawInput });
+    message('\nChoose runtime\n- [1] Node\n- [2] Bun\n\nPick features\n- [1] Usage\n- [2] Questions\n');
+    update('usage_update', { used: 12345, size: 1048576 });
+    done(id);
+    continue;
+  }
+  if (pendingAskQuestion) {
+    const activeAsk = pendingAskQuestion;
+    pendingAskQuestion = undefined;
+    tool(activeAsk.id, 'Run ask_question', 'completed', { name: 'ask_question', rawInput: activeAsk.rawInput });
+    message(`Answered: ${text}`);
+    update('usage_update', { used: 14000, size: 1048576 });
     done(id);
     continue;
   }

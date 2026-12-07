@@ -5,9 +5,10 @@ import { composerWordCount, useComposerPreferences } from "../features/composer/
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowUp, ClockCounterClockwise, Command, Cube, Lightning, Paperclip, SpinnerGap, Square, WarningCircle, X } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { AccessMode, ContextUsage, Goal, ModelOption, Project, RuntimeState, SessionSettings, SessionTurn, UploadedAttachment } from "@codex-web/shared-types";
+import type { AccessMode, AccountRateLimits, ContextUsage, Goal, ModelOption, Project, RuntimeState, SessionSettings, SessionTurn, UploadedAttachment } from "@codex-web/shared-types";
 import { ApiError, api, endpoints, newClientRequestId, type SessionPayload } from "../lib/api";
 import { emptyAttachmentDraft, MAX_ATTACHMENTS, useAttachmentDrafts } from "../features/composer/attachment-drafts";
+import { formatAccountRateLimitsSummary } from "../features/session/account-quota";
 import { isSupportedSlashCommand, parseSlashCommand, referencedSkillNames, type SlashCommandName } from "../features/composer/composer-commands";
 import { expectedSteerTurnId, isTurnFinishedConflict } from "../features/composer/composer-intent";
 import { resizeComposerTextarea } from "../features/composer/composer-textarea";
@@ -73,6 +74,7 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
     if (name === "compact") return capabilities.compact;
     if (name === "fork") return capabilities.fork;
     if (name === "side") return capabilities.sideChat;
+    if (name === "usage") return capabilities.usage;
     return codexFeatures || !["goal", "review", "permissions", "skills"].includes(name);
   };
   const queryClient = useQueryClient(); const textarea = useRef<HTMLTextAreaElement>(null); const fileInput = useRef<HTMLInputElement>(null);
@@ -293,6 +295,13 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
       if (args) throw new Error("/status 不接受参数。");
       const context = contextUsage ? `${contextUsage.usedTokens.toLocaleString()} / ${contextUsage.maxTokens?.toLocaleString() ?? "?"} tokens` : "尚无数据";
       setFeedback({ tone: "info", text: `${runtimeState} · ${selectedModel?.displayName ?? model} · ${fastMode ? "Fast" : "Standard"} · reasoning ${reasoning || "default"} · ${accessModeLabel(accessMode)} · 上下文 ${context}` }); return {};
+    }
+    if (command === "usage") {
+      if (args) throw new Error("/usage 不接受参数。");
+      const limits = await api<AccountRateLimits>(`/api/account/rate-limits?backend=${backend}`, { cache: "no-store" });
+      queryClient.setQueryData(["account-rate-limits", backend], limits);
+      setFeedback({ tone: "info", text: formatAccountRateLimitsSummary(backend, limits) });
+      return {};
     }
     updateDraft("$", 1); setFeedback(null); return {};
   }, [backend, accessMode, contextUsage, fastMode, goal, latestCompletedTurnId, model, models, onAccessModeChange, onForkLatest, onOpenSideChat, persistAccessMode, queryClient, reasoning, runtimeState, selectedModel, threadId, updateDraft]);

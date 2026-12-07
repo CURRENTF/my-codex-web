@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { CodexAdapter } from "@codex-web/codex-adapter";
 import {
-  sessionBackend, type AttachmentReference, type BackendId, type BackendOption, type Goal, type GoalUpdate,
+  sessionBackend, type AccountRateLimits, type AttachmentReference, type BackendId, type BackendOption, type Goal, type GoalUpdate,
   type ListedSession, type ListSessionsInput, type ResumedSession, type ReviewTarget, type SessionCost,
   type SessionSettings, type SessionThread, type SessionTurn, type SkillOption, type SkillReference,
 } from "@codex-web/shared-types";
@@ -113,6 +113,11 @@ export class BackendRouter extends EventEmitter implements AgentBackend {
     if (id.startsWith("pi-request:")) this.pi.respondPendingRequest(id, allow, answers);
     else this.codex.respondPendingRequest(id, allow, answers);
   };
+  readAccountRateLimits(backend: BackendId = "codex"): Promise<AccountRateLimits> {
+    if (backend === "codex") return this.codex.readAccountRateLimits();
+    if (backend === "agy") return this.agy ? this.agy.readAccountRateLimits() : Promise.resolve({ status: "unavailable", limits: [] });
+    return Promise.resolve({ status: "unsupported", limits: [] });
+  }
   restartForRecovery() { return this.codex.restartForRecovery(); }
   generateSessionTitle(cwd: string, userRequest: string, outcome: string, id?: string) {
     return this.forBackend(id ? sessionBackend(id) : "codex").generateSessionTitle(cwd, userRequest, outcome);
