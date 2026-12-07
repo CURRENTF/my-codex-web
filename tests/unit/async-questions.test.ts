@@ -134,6 +134,19 @@ describe("persisted asynchronous questions", () => {
     expect(pendingAsyncQuestionItems([turn]).map((entry) => entry.id)).toEqual(["new-question"]);
   });
 
+  it("renders checkboxes for multiSelect questions", () => {
+    const multiItem = {
+      type: "agentMessage" as const, id: "agy_ask", delivery: "async" as const,
+      text: "Pick features\n- [1] Usage\n- [2] Questions",
+      questions: [{ title: "Pick features", options: ["Usage", "Questions"], multiSelect: true }],
+    };
+    const turn = { id: "turn-1", status: "completed" as const, items: [multiItem], startedAt: 1, completedAt: 2, durationMs: 1000 };
+    const dock = renderToStaticMarkup(createElement(AsyncQuestionDock, { threadId: "agy:thread", turns: [turn] }));
+    expect(dock).toContain('type="checkbox"');
+    expect(dock).not.toContain('type="radio"');
+    expect(dock).toContain("Pick features");
+  });
+
   it("keeps malformed and legacy agent messages readable as ordinary text", () => {
     expect(projectThreadItem({ ...item, questions: [null, { title: 5 }, { title: "" }] } as never)).toEqual({
       type: "agentMessage", id: item.id, text: item.text, phase: item.phase, delivery: "async",

@@ -41,9 +41,10 @@ export function registerSystemRoutes(app: FastifyInstance, { selfUpdater, servic
     return reply.code(202).send(status);
   });
   app.get("/api/models", async () => adapter.models);
-  app.get("/api/account/rate-limits", async (_request, reply) => {
+  app.get("/api/account/rate-limits", async (request, reply) => {
     reply.header("cache-control", "private, no-store");
-    return adapter.codex.readAccountRateLimits();
+    const { backend } = z.object({ backend: z.enum(BACKEND_IDS).default("codex") }).parse(request.query);
+    return adapter.readAccountRateLimits(backend);
   });
   app.get("/api/backends", async (request, reply) => {
     reply.header("cache-control", "no-store");

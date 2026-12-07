@@ -4,7 +4,7 @@ export const BACKEND_IDS = ["codex", "pi", "agy"] as const;
 export type BackendId = typeof BACKEND_IDS[number];
 export const BACKEND_LABELS: Record<BackendId, string> = { codex: "Codex", pi: "pi", agy: "agy" };
 export function backendCapabilities(backend: BackendId) {
-  return { codexFeatures: backend === "codex", steer: true, compact: backend !== "agy", fork: backend !== "pi", sideChat: backend !== "pi" };
+  return { codexFeatures: backend === "codex", steer: true, compact: backend !== "agy", fork: backend !== "pi", sideChat: backend !== "pi", usage: backend === "codex" || backend === "agy" };
 }
 export interface BackendOption {
   id: BackendId;
@@ -203,6 +203,7 @@ export interface UserMessagePart {
 export interface AsyncUserInputQuestion {
   title: string;
   options?: string[];
+  multiSelect?: boolean;
 }
 
 export type SessionItem =

@@ -1,7 +1,7 @@
 import type { SkillOption } from "@codex-web/shared-types";
 
 export interface SlashCommandSpec {
-  name: "goal" | "compact" | "review" | "fork" | "side" | "model" | "reasoning" | "permissions" | "status" | "skills";
+  name: "goal" | "compact" | "review" | "fork" | "side" | "model" | "reasoning" | "permissions" | "status" | "usage" | "skills";
   description: string;
   usage?: string;
 }
@@ -18,6 +18,7 @@ export const slashCommands: SlashCommandSpec[] = [
   { name: "reasoning", description: "选择 Reasoning 强度", usage: "/reasoning <effort>" },
   { name: "permissions", description: "选择 Full Access、Workspace Write 或 Read Only", usage: "/permissions <mode>" },
   { name: "status", description: "显示当前 Session 状态与配置" },
+  { name: "usage", description: "查看当前后端账号额度用量" },
   { name: "skills", description: "浏览并插入可用 Skill" },
 ];
 

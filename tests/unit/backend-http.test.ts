@@ -203,3 +203,18 @@ it("forwards ?refresh=1 on /api/backends and does not long-cache unavailable cat
   expect((await catalog.describe(false)).available).toBe(true);
   expect(attempt).toBe(2);
 });
+
+it("serves /api/account/rate-limits for agy and reports unsupported for pi", async () => {
+  const agyResponse = await server.app.inject({ url: "/api/account/rate-limits?backend=agy", headers: headers() });
+  expect(agyResponse.statusCode).toBe(200);
+  expect(agyResponse.json()).toMatchObject({
+    status: "available",
+    limits: [
+      expect.objectContaining({ name: "Gemini Models", primary: expect.objectContaining({ windowDurationMins: 300 }), secondary: expect.objectContaining({ windowDurationMins: 10_080 }) }),
+      expect.objectContaining({ name: "Claude and GPT models", primary: expect.objectContaining({ resetsAt: null }) }),
+    ],
+  });
+  const piResponse = await server.app.inject({ url: "/api/account/rate-limits?backend=pi", headers: headers() });
+  expect(piResponse.statusCode).toBe(200);
+  expect(piResponse.json()).toEqual({ status: "unsupported", limits: [] });
+});

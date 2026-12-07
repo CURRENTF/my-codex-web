@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { commandArgumentSuggestions, composerTrigger, isCompletedSkillTrigger, isSupportedSlashCommand, parseSlashCommand, referencedSkillNames, slashArgumentTrigger, slashCommands } from "../../apps/web/src/features/composer/composer-commands";
+import { formatAccountRateLimitsSummary } from "../../apps/web/src/features/session/account-quota";
 
 const skills = [
   { name: "design-taste-frontend", description: "Frontend", path: "/skills/design/SKILL.md", scope: "user" },
@@ -38,8 +39,19 @@ describe("Composer $ skills and slash commands", () => {
 
   it("advertises only commands implemented by the Web client", () => {
     expect(slashCommands.map((command) => command.name)).toEqual([
-      "goal", "compact", "review", "fork", "side", "model", "reasoning", "permissions", "status", "skills",
+      "goal", "compact", "review", "fork", "side", "model", "reasoning", "permissions", "status", "usage", "skills",
     ]);
+  });
+
+  it("formats account quota summaries for /usage feedback", () => {
+    expect(formatAccountRateLimitsSummary("agy", {
+      status: "available",
+      limits: [
+        { id: "agy:Gemini Models", name: "Gemini Models", primary: { usedPercent: 12.7, windowDurationMins: 300, resetsAt: null }, secondary: { usedPercent: 25.5, windowDurationMins: 10_080, resetsAt: null } },
+        { id: "agy:Claude and GPT models", name: "Claude and GPT models", primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: null }, secondary: null },
+      ],
+    })).toBe("agy 额度 · Gemini Models：5 小时限额剩余 87.3%，每周限额剩余 74.5% · Claude and GPT models：5 小时限额剩余 100%");
+    expect(formatAccountRateLimitsSummary("agy", { status: "unavailable", limits: [] })).toBe("agy 当前暂无可用额度数据。");
   });
 
   it("suggests model, reasoning, and permission arguments", () => {

@@ -24,6 +24,7 @@ type PromptResult = { status: "SUCCESS" | "ERROR"; error?: string };
 interface ToolStep {
   index: number;
   name?: string;
+  toolName?: string;
   parameters?: unknown;
   output?: unknown;
   backgroundTimer?: NodeJS.Timeout;
@@ -246,7 +247,11 @@ export class AgyAcpSession {
       return;
     }
     if (update?.sessionUpdate === "usage_update") {
-      this.publish({ event: "usage" });
+      this.publish({
+        event: "usage",
+        ...(typeof update.used === "number" && Number.isFinite(update.used) ? { used: update.used } : {}),
+        ...(typeof update.size === "number" && Number.isFinite(update.size) && update.size > 0 ? { size: update.size } : {}),
+      });
       return;
     }
     if (update?.sessionUpdate === "agent_thought_chunk") {
@@ -269,13 +274,14 @@ export class AgyAcpSession {
       this.tools.set(update.toolCallId, tool);
     }
     tool.name = update.title ?? tool.name;
-    tool.parameters = update.rawInput ?? tool.parameters;
+    tool.toolName = typeof update.name === "string" ? update.name : tool.toolName;
+    tool.parameters = update.rawInput ?? update.args ?? tool.parameters;
     const output = Array.isArray(update.content) ? update.content.flatMap((part: any) =>
       part.type === "content" && part.content?.type === "text" ? [part.content.text] : []).join("\n") : "";
     tool.output = update.rawOutput ?? (output || tool.output);
     const state = Object.hasOwn(toolStates, update.status) ? toolStates[update.status] : "ACTIVE";
     this.publish({ event: "step_update", step_update: { step_type: "tool", step_index: tool.index, state,
-      tool_info: { name: tool.name, parameters: tool.parameters, output: tool.output },
+      tool_info: { id: update.toolCallId, name: tool.name, toolName: tool.toolName, rawStatus: update.status, parameters: tool.parameters, output: tool.output },
     } });
     if (state !== "ACTIVE") {
       clearTimeout(tool.backgroundTimer);
