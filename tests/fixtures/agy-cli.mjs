@@ -169,7 +169,8 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (text === 'wake') {
     const backgroundId = randomUUID();
     const command = { CommandLine: 'probe', IsDaemon: true, WaitMsBeforeAsync: 100 };
-    tool(backgroundId, 'run_command', 'in_progress', { rawInput: command });
+    update('tool_call', { toolCallId: backgroundId, title: 'run_command', status: 'pending', rawInput: command });
+    update('tool_call_update', { toolCallId: backgroundId, status: 'in_progress' });
     message('Waiting for background job');
     update('usage_update');
     done(id);

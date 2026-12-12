@@ -25,7 +25,8 @@ interface ToolStep {
   index: number;
   name?: string;
   toolName?: string;
-  parameters?: unknown;
+  status: string;
+  parameters?: { Blocking?: boolean; WaitMsBeforeAsync?: number; IsDaemon?: boolean };
   output?: unknown;
   backgroundTimer?: NodeJS.Timeout;
   backgroundRunning?: boolean;
@@ -270,16 +271,18 @@ export class AgyAcpSession {
     let tool = this.tools.get(update.toolCallId);
     if (!tool) {
       this.responseIndex = undefined;
-      tool = { index: ++this.stepIndex };
+      tool = { index: ++this.stepIndex, status: "pending" };
       this.tools.set(update.toolCallId, tool);
     }
     tool.name = update.title ?? tool.name;
     tool.toolName = typeof update.name === "string" ? update.name : tool.toolName;
+    // ACP tool updates can send the input and status in separate notifications.
+    tool.status = update.status ?? tool.status;
     tool.parameters = update.rawInput ?? update.args ?? tool.parameters;
     const output = Array.isArray(update.content) ? update.content.flatMap((part: any) =>
       part.type === "content" && part.content?.type === "text" ? [part.content.text] : []).join("\n") : "";
     tool.output = update.rawOutput ?? (output || tool.output);
-    const state = Object.hasOwn(toolStates, update.status) ? toolStates[update.status] : "ACTIVE";
+    const state = Object.hasOwn(toolStates, tool.status) ? toolStates[tool.status] : "ACTIVE";
     this.publish({ event: "step_update", step_update: { step_type: "tool", step_index: tool.index, state,
       tool_info: { id: update.toolCallId, name: tool.name, toolName: tool.toolName, rawStatus: update.status, parameters: tool.parameters, output: tool.output },
     } });
@@ -287,9 +290,9 @@ export class AgyAcpSession {
       clearTimeout(tool.backgroundTimer);
       this.tools.delete(update.toolCallId);
       if (tool.backgroundRunning) this.publishBackgroundTasks();
-    } else if (update.status === "in_progress" && !tool.backgroundRunning && !tool.backgroundTimer) {
-      const input = update.rawInput ?? update.args;
-      const waitMs = input?.WaitMsBeforeAsync;
+    } else if (tool.status === "in_progress" && !tool.backgroundRunning && !tool.backgroundTimer) {
+      const input = tool.parameters;
+      const waitMs = input?.WaitMsBeforeAsync ?? NaN;
       if (input?.Blocking === true || (!Number.isFinite(waitMs) && input?.IsDaemon !== true)) return;
       // The tool is foreground until its requested wait expires.
       tool.backgroundTimer = setTimeout(() => {
