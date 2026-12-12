@@ -139,16 +139,28 @@ describe("agy backend", () => {
     await agy.startTurn(id, directory, "recovered-tool-error", settings, "first");
     expect((await settled(agy, id)).status).toBe("completed");
     await agy.startTurn(id, directory, "denied-command", settings, "second");
-    await settled(agy, id); await agy.stop();
+    await settled(agy, id);
+    await agy.startTurn(id, directory, "network-warning", settings, "third");
+    const failed = await settled(agy, id);
+    expect(failed.status).toBe("failed");
+    expect(failed.errors?.[0]?.message).toContain("连接模型服务失败");
+    expect(failed.items.at(-1)).toMatchObject({ type: "agentMessage", text: expect.stringContaining("Scheduled the next check.") });
+    await agy.stop();
     const file = path.join(directory, `${id.slice(4)}.web.json`);
     const saved = JSON.parse(await readFile(file, "utf8"));
-    saved.thread.turns[1].status = "completed"; delete saved.thread.turns[1].errors;
+    for (const turn of saved.thread.turns.slice(1)) {
+      turn.status = "completed";
+      delete turn.errors;
+    }
     await writeFile(file, JSON.stringify(saved));
     const restored = new AgyAdapter(directory, fixture); cleanups.push(() => restored.stop());
     const turns = (await restored.readSession(id)).turns;
     expect(turns[0]?.status).toBe("completed");
     expect(turns[1]?.status).toBe("failed");
     expect(turns[1]?.errors?.[0]?.message).toContain("未获授权");
+    expect(turns[2]).toMatchObject({ status: "failed", items: failed.items,
+      errors: [expect.objectContaining({ message: failed.errors?.[0]?.message, afterItemId: failed.items.at(-1)?.id })] });
+    expect(JSON.parse(await readFile(file, "utf8")).thread.turns).toEqual(turns);
   });
   it("routes all three backends independently and survives Codex disconnect", async () => {
     const { agy, directory, id } = await setup();

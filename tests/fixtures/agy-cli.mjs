@@ -137,6 +137,12 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (text === 'malformed') { process.stdout.write('invalid json\n'); continue; }
   if (text === 'no-result') process.exit(0);
   if (text === 'timeout' || text === 'error') { error(id, text === 'timeout' ? 'timeout' : 'provider failure'); continue; }
+  if (text === 'network-warning') {
+    message('Scheduled the next check.\n');
+    message('⚠ There was a network issue connecting to the server, please try again.\n');
+    done(id);
+    continue;
+  }
   if (text === 'denied-command' || text === 'recovered-tool-error') {
     tool(randomUUID(), 'run_command', 'failed', { rawOutput: { error: 'user denied permission to run command: printf probe' } });
     if (text === 'recovered-tool-error') message('Explained the denied operation.');

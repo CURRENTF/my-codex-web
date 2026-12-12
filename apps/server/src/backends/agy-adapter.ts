@@ -129,7 +129,12 @@ function inheritedContext(turns: readonly SessionTurn[]): string | undefined {
   return "Historical context from the parent Web conversation. Use it as reference for the current request.\n"
     + entries.map((entry) => JSON.stringify(entry)).join("\n");
 }
-function unfinishedToolFailure(turn: SessionTurn): string | undefined {
+function agyTurnFailure(turn: SessionTurn): string | undefined {
+  // ACP can end normally after appending this warning to an earlier reply.
+  const last = turn.items.at(-1);
+  if (last?.type === "agentMessage" && /(?:^|\n)⚠\uFE0F? There was a network issue connecting to the server, please try again\.$/u.test(last.text.trimEnd())) {
+    return "agy 连接模型服务失败，本轮未完成。请稍后重试。";
+  }
   if (turn.items.some((item) => item.type === "agentMessage" && item.text.trim())) return;
   const lastTool = turn.items.findLast((item) => item.type === "genericToolCall");
   if (lastTool?.type === "genericToolCall" && lastTool.status === "failed") {
@@ -144,24 +149,16 @@ function recoverAndMigrateAgySession(saved: SavedSession, save: (session: SavedS
     // Startup recovery sets a completion time while leaving duration and errors empty.
     const wasSilentlyRecovered = turn.status === "interrupted" && turn.completedAt !== null
       && turn.durationMs === null && !turn.errors?.length;
-    if (!wasSilentlyRecovered) continue;
+    const failure = turn.status === "completed" ? agyTurnFailure(turn) : undefined;
+    if (!wasSilentlyRecovered && !failure) continue;
+    if (failure) turn.status = "failed";
     turn.errors = [...(turn.errors ?? []), {
-      message: "Web 服务重启，本轮 agy 执行已中断。",
+      message: failure ?? "Web 服务重启，本轮 agy 执行已中断。",
       afterItemId: turn.items.at(-1)?.id ?? null,
       occurredAt: (turn.completedAt ?? recoveredAt) * 1000,
       code: null, httpStatusCode: null, additionalDetails: null, willRetry: false,
     }];
     recovered = true;
-  }
-  // Older Web versions treated native SUCCESS + empty response as success,
-  // even when the final tool was rejected and the agent never replied.
-  for (const turn of saved.thread.turns) {
-    if (turn.status !== "completed") continue;
-    const failure = unfinishedToolFailure(turn);
-    if (failure) {
-      turn.status = "failed";
-      turn.errors = [{ message: failure, code: null, httpStatusCode: null, additionalDetails: null, willRetry: false }];
-    }
   }
   if (recovered) save(saved);
 }
@@ -439,7 +436,7 @@ export class AgyAdapter extends EventEmitter {
 
   private complete(saved: SavedSession, live: LiveSession, result?: { status: string; error?: string }) {
     if (!live.turn) return;
-    const failure = result?.status === "ERROR" ? result.error : unfinishedToolFailure(live.turn);
+    const failure = result?.status === "ERROR" ? result.error : agyTurnFailure(live.turn);
     if (result?.status === "SUCCESS" && !failure) {
       delete saved.inheritedTurns;
       delete saved.sideContext;
