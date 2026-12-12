@@ -131,7 +131,7 @@ function inheritedContext(turns: readonly SessionTurn[]): string | undefined {
 }
 function agyTurnFailure(turn: SessionTurn): string | undefined {
   // ACP can end normally after appending this warning to an earlier reply.
-  const last = turn.items.at(-1);
+  const last = turn.items.findLast((item) => item.type !== "nativeMessage");
   if (last?.type === "agentMessage" && /(?:^|\n)⚠\uFE0F? There was a network issue connecting to the server, please try again\.$/u.test(last.text.trimEnd())) {
     return "agy 连接模型服务失败，本轮未完成。请稍后重试。";
   }
@@ -337,6 +337,12 @@ export class AgyAdapter extends EventEmitter {
     }
     if (event.event === "background_tasks") {
       this.publish({ type: "backgroundTasksChanged", threadId: saved.thread.id, count: event.count });
+      return;
+    }
+    if (event.event === "native_message") {
+      // A standalone notice does not start a run or change its outcome.
+      const turn = live.turn ?? saved.thread.turns.at(-1);
+      if (turn) this.upsert(saved, turn, event.item, true);
       return;
     }
     if (event.event === "steer_error" && live.turn) {

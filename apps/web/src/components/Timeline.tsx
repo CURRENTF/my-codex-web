@@ -3,7 +3,7 @@ import { appUrl } from "../lib/app-base";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowSquareOut, CaretRight, Check, CheckCircle, Clipboard, Code, DownloadSimple, File as FileIcon, FileCode, GitFork, ImageSquare, SpinnerGap, TerminalWindow, WarningCircle, Wrench, X, XCircle } from "@phosphor-icons/react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
-import { mergeStreamingText, type SessionSummary } from "@codex-web/shared-types";
+import { BACKEND_LABELS, mergeStreamingText, type SessionSummary } from "@codex-web/shared-types";
 import type { CodexItem, CodexTurn } from "../lib/api";
 import { commandOutputText, commandResultDisplay } from "../features/session/command-output";
 import { useComposerPreferences } from "../features/composer/composer-preferences";
@@ -138,8 +138,22 @@ function ToolImage({ item }: { item: Extract<CodexItem, { type: "imageView" | "i
   return <figure className="tool-image-card"><a href={url} target="_blank" rel="noreferrer"><img src={url} alt={path?.split("/").at(-1) ?? title} loading="lazy" /></a><figcaption><ImageSquare size={15} /><span><strong>{title}</strong>{path && <code data-tooltip={path}>{path}</code>}</span><a href={url} target="_blank" rel="noreferrer" aria-label="打开原图"><ArrowSquareOut size={15} /></a></figcaption></figure>;
 }
 
+function NativeNotice({ item }: { item: Extract<CodexItem, { type: "nativeMessage" }> }) {
+  const label = { info: "通知", warning: "警告", error: "错误", unknown: "原生消息" }[item.level];
+  return <section className={`native-notice ${item.level}`}>
+    <header><strong>{label}</strong><span>{BACKEND_LABELS[item.source]} · {item.nativeType}</span></header>
+    {item.text && <p>{item.text}</p>}
+    <details>
+      <summary>原始数据</summary>
+      <TurnCopyButton text={item.details} />
+      <pre>{item.details}</pre>
+    </details>
+  </section>;
+}
+
 function Item({ item, turnStatus, onOpenDiff, cwd, grouped = false }: { item: CodexItem; turnStatus: CodexTurn["status"]; onOpenDiff(change: { path: string; kind: string; diff?: string }): void; cwd: string; grouped?: boolean }) {
   const delta = useAppStore((state) => item.id ? state.deltas[item.id] : undefined);
+  if (item.type === "nativeMessage") return <NativeNotice item={item} />;
   if (item.type === "userMessage") return <UserMessage item={item} cwd={cwd} />;
   if (item.type === "agentMessage" && item.delivery === "async" && item.questions?.length) return <AgentMessage text={item.text || item.questions.map((question) => question.title).join("\n\n")} cwd={cwd} />;
   if (item.type === "agentMessage") return <AgentMessage text={mergeStreamingText(item.text, delta)} cwd={cwd} localImageUrls={item.localImageUrls} localPathUrls={item.localPathUrls} localPathKinds={item.localPathKinds} />;

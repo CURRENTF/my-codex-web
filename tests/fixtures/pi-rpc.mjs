@@ -5,6 +5,7 @@ const model = { provider: 'test', id: 'local', reasoning: false, input: ['text']
 let timer;
 const wake = () => {
   send({ type: 'agent_start' });
+  send({ type: 'extension_ui_request', method: 'notify', notifyType: 'warning', message: 'Retrying background check.' });
   const notification = { role: 'custom', customType: 'unified-exec-completed', content: '[unified-exec] background session exited.', display: true };
   send({ type: 'message_start', message: notification });
   send({ type: 'message_end', message: notification });

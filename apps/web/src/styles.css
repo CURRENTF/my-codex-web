@@ -479,6 +479,16 @@ code, pre { font-family: var(--mono); }
 .pending-user-status { display: inline-flex; align-items: center; justify-self: end; gap: 4px; color: var(--text-faint); font-size: 10px; line-height: 1; }
 .pending-user-message[data-state="uncertain"] .pending-user-status { color: var(--warning); }
 .agent-message { display: grid; gap: 9px; margin: 12px 0 14px; color: var(--text); font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+.native-notice { --notice-color: var(--text-soft); margin: 12px 0; padding: 4px 12px; border-left: 2px solid var(--notice-color); overflow-wrap: anywhere; font-size: 12px; line-height: 1.55; }
+.native-notice.warning { --notice-color: var(--warning); }
+.native-notice.error { --notice-color: var(--danger); }
+.native-notice header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; color: var(--text-soft); }
+.native-notice strong { color: var(--notice-color); }
+.native-notice p { margin: 4px 0; white-space: pre-wrap; }
+.native-notice details { position: relative; margin-top: 4px; }
+.native-notice summary { width: fit-content; cursor: pointer; font-size: 11px; color: var(--text-soft); }
+.native-notice button { position: absolute; right: 0; top: -5px; font-size: 11px; }
+.native-notice pre { margin: 6px 0 0; max-height: 260px; overflow: auto; white-space: pre-wrap; border-radius: 6px; background: var(--surface-strong); padding: 8px; font-size: 11px; }
 .turn-error-card { min-width: 0; margin: 8px 0; border: 1px solid color-mix(in srgb, var(--danger) 28%, var(--line)); border-radius: 8px; background: color-mix(in srgb, var(--danger) 5%, var(--surface)); color: var(--danger); }
 .turn-error-card.retrying { border-color: color-mix(in srgb, var(--warning) 30%, var(--line)); background: color-mix(in srgb, var(--warning) 5%, var(--surface)); color: var(--warning); }
 .turn-error-summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-height: 36px; padding: 7px 10px; list-style: none; cursor: pointer; }
@@ -661,10 +671,10 @@ code, pre { font-family: var(--mono); }
 .diff-panel header button:hover { background: var(--surface-hover); color: var(--text); }
 .diff-panel .diff-output { max-height: none; flex: 1; border-top: 0; font-size: 11px; white-space: pre; }
 .turn-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 12px; color: var(--text-faint); font-size: 10px; }
-.turn-footer button { display: inline-flex; align-items: center; gap: 4px; padding: 5px 7px; border-radius: 6px; background: transparent; color: var(--text-faint); cursor: pointer; transition: background-color .14s ease, color .14s ease; }
-.turn-footer button:hover { background: var(--surface-hover); color: var(--text); }
-.turn-footer button[data-state="copied"] { color: var(--success); }
-.turn-footer button[data-state="error"] { color: var(--danger); }
+:is(.turn-footer, .native-notice) button { display: inline-flex; align-items: center; gap: 4px; padding: 5px 7px; border-radius: 6px; background: transparent; color: var(--text-faint); cursor: pointer; transition: background-color .14s ease, color .14s ease; }
+:is(.turn-footer, .native-notice) button:hover { background: var(--surface-hover); color: var(--text); }
+:is(.turn-footer, .native-notice) button[data-state="copied"] { color: var(--success); }
+:is(.turn-footer, .native-notice) button[data-state="error"] { color: var(--danger); }
 .turn-outcome { display: inline-flex; align-items: center; gap: 4px; margin-right: 4px; color: var(--text-soft); }
 .turn-completed-at { color: var(--text-faint); }
 .timeline-empty, .no-selection, .pane-error { display: grid; height: 100%; align-content: center; justify-items: center; padding: 40px; color: var(--text-soft); text-align: center; }
@@ -1022,7 +1032,7 @@ code, pre { font-family: var(--mono); }
   .composer-suggestion-list > button { min-height: 46px; }
   .composer-suggestion-list code { display: none; }
   .turn-footer { gap: 0; }
-  .turn-footer button { padding-right: 5px; padding-left: 5px; }
+  :is(.turn-footer, .native-notice) button { padding-right: 5px; padding-left: 5px; }
   .code-comment-card { grid-template-columns: 68px minmax(0, 1fr); }
   .code-comment-severity { padding: 10px 8px; }
   .code-comment-card header { display: grid; gap: 4px; }

@@ -210,7 +210,14 @@ test("switches empty-session backends and creates without waiting for catalog or
     await expect.poll(async () => (await readAgyTurns()).at(-1)).toEqual({ status: "completed", hasUserMessage: true });
     const backgroundStatus = page.getByRole("status").filter({ hasText: "后台任务运行中" });
     await expect(backgroundStatus).toBeVisible();
+    const warning = page.locator(".native-notice.warning").filter({ hasText: "Background check delayed." });
+    await expect(warning).toBeVisible();
     await page.reload();
+    await expect(warning).toBeVisible();
+    const schedule = page.locator(".native-notice").filter({ hasText: "agy · task_schedule" });
+    await schedule.locator("summary").click();
+    await expect(schedule.locator("pre")).toContainText("18000");
+    await expect(page.locator(".timeline-shell")).not.toContainText(/hidden-key|hidden-token|private-thought/);
     await expect(backgroundStatus).toBeVisible();
     await writeFile(path.join(directory, "wake-release"), "release");
     await expect(backgroundStatus).toHaveCount(0);
@@ -339,7 +346,7 @@ test("switches empty-session backends and creates without waiting for catalog or
     await page.getByRole("textbox", { name: "消息", exact: true }).fill("wake");
     await page.getByRole("button", { name: "发送或执行命令", exact: true }).click();
     await expect(page.getByText("Background job resumed", { exact: true })).toBeVisible();
-    await page.locator(".activity-group").filter({ hasText: "pi · unified-exec-completed" }).locator(":scope > summary").click();
+    await expect(page.getByText("Retrying background check.", { exact: true })).toBeVisible();
     await expect(page.getByText("pi · unified-exec-completed", { exact: true })).toBeVisible();
     const piId = page.url().split("/sessions/")[1]!;
     await expect.poll(() => page.evaluate(async (id) => {

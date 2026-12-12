@@ -82,6 +82,7 @@ export interface SubagentActivity {
 }
 
 export type AdapterEvent =
+  | { type: "threadNotice"; threadId: string; item: Extract<SessionItem, { type: "nativeMessage" }> }
   | { type: "threadStarted"; threadId: string; thread: SessionThread; threadSource?: string; parentThreadId?: string; subagent?: SubagentDescriptor }
   | { type: "threadStatusChanged"; threadId: string; status: "active" | "idle" | "notLoaded" | "systemError"; activeFlags: string[] }
   | { type: "turnStarted" | "turnCompleted"; threadId: string; turn: SessionTurn }

@@ -342,6 +342,11 @@ describe("Codex UI projection", () => {
   });
 
   it("keeps stable intermediate actions visible with a generic fallback", () => {
+    const item = { type: "futureAlert", id: "alert-1", level: "warning", message: "Please check", nested: { token: "hidden" } };
+    const projected = projectThreadItem(item as never);
+    expect(projected).toMatchObject({ type: "nativeMessage", source: "codex", level: "warning", text: "Please check" });
+    expect(JSON.stringify(projected)).not.toContain("hidden");
+    expect(projectAdapterEvent({ method: "item/completed", params: { threadId: "t", turnId: "r", item } })).toMatchObject({ item: projected });
     expect(projectThreadItem({ type: "sleep", id: "sleep-1", durationMs: 1_500 })).toMatchObject({ type: "genericToolCall", title: "等待 1.5s" });
     expect(projectThreadItem({ type: "contextCompaction", id: "compact-1" })).toMatchObject({ type: "genericToolCall", title: "压缩上下文" });
     expect(projectThreadItem({ type: "enteredReviewMode", id: "review-1", review: "security" })).toMatchObject({ type: "genericToolCall", details: "security" });

@@ -144,7 +144,8 @@ describe("agy backend", () => {
     const failed = await settled(agy, id);
     expect(failed.status).toBe("failed");
     expect(failed.errors?.[0]?.message).toContain("连接模型服务失败");
-    expect(failed.items.at(-1)).toMatchObject({ type: "agentMessage", text: expect.stringContaining("Scheduled the next check.") });
+    expect(failed.items).toContainEqual(expect.objectContaining({ type: "agentMessage", text: expect.stringContaining("Scheduled the next check.") }));
+    expect(failed.items.at(-1)).toMatchObject({ type: "nativeMessage", source: "agy", text: "No further checks scheduled." });
     await agy.stop();
     const file = path.join(directory, `${id.slice(4)}.web.json`);
     const saved = JSON.parse(await readFile(file, "utf8"));

@@ -1,6 +1,6 @@
 import { createReadStream } from "node:fs";
 import type { Writable } from "node:stream";
-import type { ModelOption } from "@codex-web/shared-types";
+import { projectNativeMessage, type ModelOption } from "@codex-web/shared-types";
 import { AppError } from "../infra/app-error.js";
 
 export interface AgyImage {
@@ -266,7 +266,18 @@ export class AgyAcpSession {
       } });
       return;
     }
-    if (update?.sessionUpdate !== "tool_call" && update?.sessionUpdate !== "tool_call_update") return;
+    if (update?.sessionUpdate !== "tool_call" && update?.sessionUpdate !== "tool_call_update") {
+      const kind = update?.sessionUpdate;
+      // These synchronize the client or echo the user's own prompt.
+      if (typeof kind !== "string" || ["user_message_chunk", "session_info_update", "available_commands_update",
+        "current_mode_update", "config_option_update", "config_options_update", "session_status_update", "status_update"].includes(kind)) return;
+      const item = projectNativeMessage("agy", crypto.randomUUID(), kind, update);
+      if (item) {
+        this.resetResponse();
+        this.publish({ event: "native_message", item });
+      }
+      return;
+    }
     if (typeof update.toolCallId !== "string") return;
     let tool = this.tools.get(update.toolCallId);
     if (!tool) {

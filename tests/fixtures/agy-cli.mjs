@@ -140,6 +140,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (text === 'network-warning') {
     message('Scheduled the next check.\n');
     message('⚠ There was a network issue connecting to the server, please try again.\n');
+    update('task_notice', { message: 'No further checks scheduled.' });
     done(id);
     continue;
   }
@@ -177,6 +178,10 @@ for await (const line of createInterface({ input: process.stdin })) {
     const command = { CommandLine: 'probe', IsDaemon: true, WaitMsBeforeAsync: 100 };
     update('tool_call', { toolCallId: backgroundId, title: 'run_command', status: 'pending', rawInput: command });
     update('tool_call_update', { toolCallId: backgroundId, status: 'in_progress' });
+    update('config_option_update', { configOptions: [] });
+    update('agent_thought_chunk', { content: { type: 'text', text: 'private-thought' } });
+    update('task_warning', { message: 'Background check delayed.', _meta: { token: 'hidden-token' } });
+    update('task_schedule', { durationSeconds: 18000, nested: { apiKey: 'hidden-key' } });
     message('Waiting for background job');
     update('usage_update');
     done(id);

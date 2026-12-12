@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { projectNativeMessage } from "@codex-web/shared-types";
 import type {
   AdapterEvent, AdapterPendingRequest, AttachmentReference, BackendOption, ListSessionsInput, ModelOption,
   SessionItem, SessionSettings, SessionThread, SessionTurn,
@@ -229,10 +230,11 @@ export class PiAdapter extends EventEmitter {
     return turn;
   }
   private upsert(id: string, live: LiveSession, item: SessionItem, completed: boolean) {
-    if (!live.turn) return;
-    const index = live.turn.items.findIndex((existing) => existing.id === item.id);
-    if (index >= 0) live.turn.items[index] = item; else live.turn.items.push(item);
-    this.publish({ type: "itemUpserted", threadId: id, turnId: live.turn.id, item, completed });
+    const turn = live.turn ?? (item.type === "nativeMessage" ? this.require(id).thread.turns.at(-1) : undefined);
+    if (!turn) return;
+    const index = turn.items.findIndex((existing) => existing.id === item.id);
+    if (index >= 0) turn.items[index] = item; else turn.items.push(item);
+    this.publish({ type: "itemUpserted", threadId: id, turnId: turn.id, item, completed });
     if (completed) this.sessionStore.save(this.require(id));
   }
   private finish(id: string, live: LiveSession, status: SessionTurn["status"], message?: string) {
@@ -270,7 +272,13 @@ export class PiAdapter extends EventEmitter {
     // agent_start events within retries/follow-ups belong to the existing turn.
     if (event.type === "agent_start" && !live.turn) this.beginTurn(id, live);
     if (event.type === "extension_ui_request") {
-      if (!["confirm", "select", "input", "editor"].includes(event.method)) return;
+      if (!["confirm", "select", "input", "editor"].includes(event.method)) {
+        if (event.method === "notify" || event.display === true) {
+          const item = projectNativeMessage("pi", randomUUID(), event.method, event);
+          if (item) this.upsert(id, live, item, true);
+        }
+        return;
+      }
       const requestId = `pi-request:${randomUUID()}`;
       this.questions.set(requestId, { rpc: live.rpc, nativeId: event.id, method: event.method, threadId: id });
       const options: string[] | null = event.method === "confirm" ? ["允许", "拒绝"] : event.options ?? null;
@@ -281,16 +289,23 @@ export class PiAdapter extends EventEmitter {
       } } };
       this.emit("pendingRequest", request); return;
     }
-    if (!live.turn) return;
-    if (event.type === "agent_settled") { this.finish(id, live, event.aborted ? "interrupted" : "completed"); return; }
-    if (["message_start", "message_end"].includes(event.type) && event.message?.role === "custom" && event.message.display === true) {
+    if (["message_start", "message_end"].includes(event.type) && event.message?.display === true && event.message.role !== "assistant") {
       const message = event.message;
       const itemId = live.customMessageId ??= randomUUID();
-      // Keep extension metadata distinct from human instructions and assistant output.
-      this.upsert(id, live, { type: "genericToolCall", id: itemId, title: `pi · ${message.customType ?? "extension"}`,
-        status: "completed", details: typeof message.content === "string" ? message.content : textContent(message.content) }, event.type === "message_end");
+      const item = projectNativeMessage("pi", itemId, message.customType ?? message.role ?? "extension", message);
+      if (item) this.upsert(id, live, item, event.type === "message_end");
       if (event.type === "message_end") live.customMessageId = undefined;
+      return;
     }
+    if (typeof event.type === "string" && (event.display === true || /(?:notice|notification|warning|error)$/i.test(event.type)
+      || typeof event.text === "string" || typeof event.message === "string" || event.errorMessage)
+      && !["agent_settled", "message_start", "message_update", "message_end"].includes(event.type)) {
+      const item = projectNativeMessage("pi", randomUUID(), event.type, event);
+      if (item) this.upsert(id, live, item, true);
+      return;
+    }
+    if (!live.turn) return;
+    if (event.type === "agent_settled") { this.finish(id, live, event.aborted ? "interrupted" : "completed"); return; }
     if (event.type === "message_start" && event.message?.role === "assistant") live.messageId = randomUUID();
     if (["message_update", "message_end"].includes(event.type) && event.message?.role === "assistant") {
       const messageId = live.messageId ??= randomUUID();

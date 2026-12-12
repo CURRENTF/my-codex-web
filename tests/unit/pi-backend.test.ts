@@ -124,7 +124,8 @@ describe("per-session Pi backend", () => {
     const result = await pi.readSession(thread.id);
     expect(result.turns).toHaveLength(1);
     expect(result.turns[0]?.items).toContainEqual(expect.objectContaining({ type: "agentMessage", text: "Background job resumed" }));
-    expect(result.turns[0]?.items.filter((item) => item.type === "genericToolCall" && item.title === "pi · unified-exec-completed")).toHaveLength(1);
+    expect(result.turns[0]?.items).toContainEqual(expect.objectContaining({ type: "nativeMessage", source: "pi", level: "warning", text: "Retrying background check." }));
+    expect(result.turns[0]?.items.filter((item) => item.type === "nativeMessage" && item.nativeType === "unified-exec-completed")).toHaveLength(1);
   });
   it("can interrupt a plugin-initiated turn without affecting another session", async () => {
     const { pi, directory } = await setup();

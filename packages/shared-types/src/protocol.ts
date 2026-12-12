@@ -206,7 +206,18 @@ export interface AsyncUserInputQuestion {
   multiSelect?: boolean;
 }
 
+export interface NativeMessage {
+  type: "nativeMessage";
+  id: string;
+  source: BackendId;
+  nativeType: string;
+  level: "info" | "warning" | "error" | "unknown";
+  text?: string;
+  details: string;
+}
+
 export type SessionItem =
+  | NativeMessage
   | { type: "userMessage"; id: string; clientId?: string | null; content: UserMessagePart[] }
   | { type: "agentMessage"; id: string; text: string; phase?: string; delivery?: "async"; questions?: AsyncUserInputQuestion[]; localImageUrls?: Record<string, string>; localPathUrls?: Record<string, string>; localPathKinds?: Record<string, "file" | "directory"> }
   | { type: "reasoning"; id: string; summary: string[] }

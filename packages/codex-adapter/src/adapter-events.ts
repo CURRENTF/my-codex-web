@@ -1,4 +1,4 @@
-import type { AdapterEvent, Goal, SessionSettings, SubagentDescriptor, SubagentSourceKind, SubagentToolUpdate, TokenTotals } from "@codex-web/shared-types";
+import { projectNativeMessage, type AdapterEvent, type Goal, type SessionSettings, type SubagentDescriptor, type SubagentSourceKind, type SubagentToolUpdate, type TokenTotals } from "@codex-web/shared-types";
 import type { Thread } from "@codex-web/codex-schema/v2/Thread";
 import type { ThreadItem } from "@codex-web/codex-schema/v2/ThreadItem";
 import type { ThreadSettings } from "@codex-web/codex-schema/v2/ThreadSettings";
@@ -147,6 +147,13 @@ export function projectAdapterEvent(notification: Notification): AdapterEvent | 
     return isThreadSettings(settings) ? { type: "settingsUpdated", threadId, settings: projectSettings(settings) } : null;
   }
   if (notification.method === "thread/name/updated") return { type: "nameUpdated", threadId, ...(typeof params.threadName === "string" ? { name: params.threadName } : {}) };
+  if (params.display === true || /(?:warning|notice|notification)$/i.test(notification.method)
+    || (typeof params.turnId === "string" && typeof params.message === "string")) {
+    const item = projectNativeMessage("codex", crypto.randomUUID(), notification.method, params);
+    if (item) return typeof params.turnId === "string"
+      ? { type: "itemUpserted", threadId, turnId: params.turnId, item, completed: true }
+      : { type: "threadNotice", threadId, item };
+  }
   return null;
 }
 

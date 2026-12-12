@@ -112,7 +112,7 @@ it("resumes an idle Web session when real unified-exec finishes, drains output, 
     await vi.waitFor(async () => expect((await pi.readSession(thread.id)).turns[1]?.status).toBe("completed"), { timeout: 10_000 });
     const completed = await pi.readSession(thread.id);
     expect(completed.turns).toHaveLength(2);
-    expect(completed.turns[1]?.items).toContainEqual(expect.objectContaining({ type: "genericToolCall", title: "pi · unified-exec-completed" }));
+    expect(completed.turns[1]?.items).toContainEqual(expect.objectContaining({ type: "nativeMessage", source: "pi", nativeType: "unified-exec-completed" }));
     expect(completed.turns[1]?.items).toContainEqual(expect.objectContaining({ type: "agentMessage", text: "PI_WAKE_DONE" }));
     expect(completed.turns[1]?.items.some((item) => item.type === "userMessage")).toBe(false);
     expect(JSON.stringify(requests.at(-1).messages)).toContain("PI_JOB_DONE");

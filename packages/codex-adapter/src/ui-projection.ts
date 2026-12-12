@@ -1,4 +1,4 @@
-import type { ItemDeltaUiEventPayload, SessionItem, SessionThread, SessionTurn, SessionTurnError } from "@codex-web/shared-types";
+import { projectNativeMessage, type ItemDeltaUiEventPayload, type SessionItem, type SessionThread, type SessionTurn, type SessionTurnError } from "@codex-web/shared-types";
 import type { Thread } from "@codex-web/codex-schema/v2/Thread";
 import type { ThreadItem } from "@codex-web/codex-schema/v2/ThreadItem";
 import type { Turn } from "@codex-web/codex-schema/v2/Turn";
@@ -38,13 +38,7 @@ export function projectThreadItem(item: ThreadItem): SessionItem | null {
   if (item.type === "contextCompaction") return { type: "genericToolCall", id: item.id, title: "压缩上下文", status: "completed" };
   const fallback = item as unknown as Record<string, unknown>;
   const type = typeof fallback.type === "string" ? fallback.type : "unknown";
-  return {
-    type: "genericToolCall",
-    id: typeof fallback.id === "string" ? fallback.id : `unknown:${type}`,
-    title: `Codex action / ${type}`,
-    status: typeof fallback.status === "string" ? fallback.status : "completed",
-    details: detailText(fallback),
-  };
+  return projectNativeMessage("codex", typeof fallback.id === "string" ? fallback.id : crypto.randomUUID(), type, fallback);
 }
 
 function detailText(value: unknown): string | undefined {

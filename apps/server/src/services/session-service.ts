@@ -472,6 +472,10 @@ export class SessionService extends EventEmitter {
   handleEvent(event: AdapterEvent): AdapterEvent {
     const eventThreadId = "threadId" in event ? event.threadId : undefined;
     if (eventThreadId && this.snapshots.isRemoved(eventThreadId)) return event;
+    if (event.type === "threadNotice") {
+      const turnId = this.runtimes.get(event.threadId).activeTurnId ?? this.sessionSnapshots.get(event.threadId)?.turns.at(-1)?.id;
+      if (turnId) event = { type: "itemUpserted", threadId: event.threadId, turnId, item: event.item, completed: true };
+    }
     event = this.sessionSettings.withPreferredAccessMode(event);
     event = this.attachments?.decorateEvent(event) ?? event;
     this.recovery.handleEvent(event);
