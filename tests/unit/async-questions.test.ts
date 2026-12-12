@@ -18,7 +18,7 @@ describe("persisted asynchronous questions", () => {
   beforeEach(() => useAppStore.setState({ drafts: {}, optimisticUserMessages: {}, pendingSubmissions: {}, queuedSubmissions: {}, queuedEffectiveSettings: {}, queuedTurnBarriers: {} }));
   const visible = (turns: Parameters<typeof pendingAsyncQuestionItems>[0]) => {
     const state = useAppStore.getState();
-    return pendingAsyncQuestionItems(turns, [state.drafts.thread ?? "", ...(state.optimisticUserMessages.thread ?? []).map((message) => message.text)]);
+    return pendingAsyncQuestionItems(turns, [state.drafts.thread ?? "", ...(state.optimisticUserMessages.thread ?? []).filter((message) => message.state !== "failed").map((message) => message.text)]);
   };
   it("preserves questions through history and both live item notifications", () => {
     const expected = { ...item };
@@ -94,15 +94,13 @@ describe("persisted asynchronous questions", () => {
     expect(visible([turn])).toHaveLength(1);
   });
 
-  it("restores the form when a failed submission is removed and its draft is cleared", () => {
+  it("restores the form while a failed submission is awaiting retry", () => {
     const turn = projectTurn({ id: "turn", status: "completed", items: [item], error: null } as never);
     const store = useAppStore.getState();
     const reply = questionReplyText(item.questions, ["Efficiency only", "BF16"]);
     store.setDraft("thread", reply);
     store.beginSubmission("thread", reply, "failed-reply");
-    store.finishSubmission("thread", false);
-    expect(visible([turn])).toEqual([]);
-    store.setDraft("thread", "");
+    store.finishSubmission("thread", "failed");
     expect(visible([turn])).toHaveLength(1);
   });
 

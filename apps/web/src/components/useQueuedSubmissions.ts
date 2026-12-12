@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { RuntimeState, SessionTurn } from "@codex-web/shared-types";
-import { api, endpoints } from "../lib/api";
+import { api, endpoints, newClientRequestId } from "../lib/api";
 import { parseSlashCommand } from "../features/composer/composer-commands";
 import { refreshProjectAvailabilityAfterError } from "../lib/project-refresh";
 import { advanceQueuedTurnBarrier, isQueuedTimelineSettled } from "../features/composer/queued-turn-barrier";
@@ -43,8 +43,8 @@ export function useQueuedSubmissions({
   const setStoredQueuedTurnBarrier = useAppStore((state) => state.setQueuedTurnBarrier);
   const removeQueuedSubmission = useAppStore((state) => state.removeQueuedSubmission);
 
-  const sendQueuedMessage = useMutation({ mutationFn: async (message: Extract<QueuedSubmission, { kind: "message" }>) => {
-    beginSubmission(threadId, message.text, message.clientUserMessageId, message.attachments ?? []);
+  const sendQueuedMessage = useMutation({ networkMode: "always", mutationFn: async (message: Extract<QueuedSubmission, { kind: "message" }>) => {
+    beginSubmission(threadId, message.text, message.clientUserMessageId, message.attachments, "queue");
     return api<{ turn: { id: string } }>(`/api/sessions/${threadId}/turns`, {
       method: "POST",
       body: JSON.stringify({
@@ -55,7 +55,7 @@ export function useQueuedSubmissions({
         reasoning: message.reasoning,
         serviceTier: message.serviceTier,
         accessMode: message.accessMode,
-        clientRequestId: message.clientRequestId,
+        clientRequestId: newClientRequestId(),
         clientUserMessageId: message.clientUserMessageId,
       }),
     });
@@ -63,14 +63,13 @@ export function useQueuedSubmissions({
     setStoredQueuedTurnBarrier(threadId, { clientRequestId: message.clientRequestId, previousLatestTurnId: latestTurnId, turnId: result.turn.id });
     acceptSubmission(threadId); removeQueuedSubmission(threadId, message.clientRequestId, true); setFeedback(null);
     void queryClient.invalidateQueries({ queryKey: ["sessions"] });
-  }, onError: (error, message) => {
+  }, onError: (error) => {
     if (apiErrorCode(error) === "operation_uncertain") {
       markSubmissionUncertain(threadId);
       setFeedback({ tone: "info", text: "排队需求的发送结果尚未确认；请先核实，系统不会自动重复发送。" });
       return;
     }
-    finishSubmission(threadId, false, true); enqueueSubmission(threadId, message);
-    setFeedback({ tone: "error", text: `排队需求发送失败：${error.message}` });
+    finishSubmission(threadId, "failed", error.message);
     void refreshProjectAvailabilityAfterError(error, (queryKey) => queryClient.invalidateQueries({ queryKey }));
   } });
 

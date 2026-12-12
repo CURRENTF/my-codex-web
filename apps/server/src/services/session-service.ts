@@ -597,7 +597,15 @@ export class SessionService extends EventEmitter {
     if (existing) return existing as Promise<T>;
     const promise = this.idempotent(messageKey, clientRequestId, action);
     this.userMessageResults.set(messageKey, promise);
-    setTimeout(() => this.userMessageResults.delete(messageKey), 5 * 60_000).unref();
+    // Deduplicate lost responses and uncertain operations, but allow a fresh
+    // request for the same message after a definite rejection.
+    const forget = () => {
+      if (this.userMessageResults.get(messageKey) === promise) this.userMessageResults.delete(messageKey);
+    };
+    setTimeout(forget, 5 * 60_000).unref();
+    void promise.catch((error) => {
+      if (!(error instanceof OperationUncertainError)) forget();
+    });
     return promise;
   }
 

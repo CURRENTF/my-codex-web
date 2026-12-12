@@ -44,14 +44,22 @@ export const createComposerSlice: StateCreator<AppStore, [], [], ComposerState> 
     delete injectedPrefills[threadId];
     return { drafts: { ...state.drafts, [threadId]: text }, injectedPrefills };
   }),
-  beginSubmission: (threadId, draft, clientUserMessageId, attachments = []) => set((state) => {
+  beginSubmission: (threadId, draft, clientUserMessageId, attachments = [], source = "composer", delivery) => set((state) => {
     const currentMessages = state.optimisticUserMessages[threadId] ?? [];
-    const optimisticMessage: OptimisticUserMessage = { clientUserMessageId, text: draft.trim(), ...(attachments.length ? { attachments } : {}), state: "sending" };
+    const optimisticMessage: OptimisticUserMessage = { clientUserMessageId, text: draft.trim(), delivery, ...(attachments.length ? { attachments } : {}), state: "sending" };
     const existingIndex = currentMessages.findIndex((message) => message.clientUserMessageId === clientUserMessageId);
     const nextMessages = [...currentMessages];
     if (existingIndex < 0) nextMessages.push(optimisticMessage);
     else nextMessages[existingIndex] = optimisticMessage;
+    // Hand the draft to the timeline synchronously. Queue and retry actions leave the editor alone.
+    const drafts = { ...state.drafts };
+    const injectedPrefills = { ...state.injectedPrefills };
+    if (source === "composer") {
+      delete drafts[threadId];
+      delete injectedPrefills[threadId];
+    }
     return {
+      drafts, injectedPrefills,
       pendingSubmissions: {
         ...state.pendingSubmissions,
         [threadId]: { draft, clientUserMessageId, state: "sending" },
@@ -63,9 +71,7 @@ export const createComposerSlice: StateCreator<AppStore, [], [], ComposerState> 
     const pending = state.pendingSubmissions[threadId];
     if (!pending) return state;
     const pendingSubmissions = { ...state.pendingSubmissions };
-    const drafts = { ...state.drafts };
     delete pendingSubmissions[threadId];
-    if (drafts[threadId] === pending.draft) delete drafts[threadId];
     const messages = state.optimisticUserMessages[threadId];
     const optimisticUserMessages = messages?.some((message) => message.clientUserMessageId === pending.clientUserMessageId)
       ? {
@@ -75,7 +81,7 @@ export const createComposerSlice: StateCreator<AppStore, [], [], ComposerState> 
             : message),
         }
       : state.optimisticUserMessages;
-    return { pendingSubmissions, drafts, optimisticUserMessages };
+    return { pendingSubmissions, optimisticUserMessages };
   }),
   markSubmissionUncertain: (threadId) => set((state) => {
     const pending = state.pendingSubmissions[threadId];
@@ -92,40 +98,18 @@ export const createComposerSlice: StateCreator<AppStore, [], [], ComposerState> 
       },
     } : state;
   }),
-  markSubmissionRetryReady: (threadId, clientUserMessageId) => set((state) => {
-    const pending = state.pendingSubmissions[threadId];
-    if (!pending) return state;
-    return {
-      pendingSubmissions: {
-        ...state.pendingSubmissions,
-        [threadId]: {
-          ...pending,
-          ...(clientUserMessageId ? { clientUserMessageId } : {}),
-          state: "retryReady",
-        },
-      },
-      optimisticUserMessages: withoutOptimisticMessages(
-        state.optimisticUserMessages,
-        threadId,
-        [pending.clientUserMessageId, ...(clientUserMessageId ? [clientUserMessageId] : [])],
-      ),
-    };
-  }),
-  finishSubmission: (threadId, clearDraft, returnToQueue = false) => set((state) => {
+  finishSubmission: (threadId, outcome, error) => set((state) => {
     const pending = state.pendingSubmissions[threadId];
     if (!pending) return state;
     const pendingSubmissions = { ...state.pendingSubmissions };
-    const drafts = { ...state.drafts };
     delete pendingSubmissions[threadId];
-    if (clearDraft && drafts[threadId] === pending.draft) delete drafts[threadId];
     return {
       pendingSubmissions,
-      drafts,
-      optimisticUserMessages: returnToQueue
+      optimisticUserMessages: outcome === "failed"
         ? {
             ...state.optimisticUserMessages,
             [threadId]: (state.optimisticUserMessages[threadId] ?? []).map((message) => message.clientUserMessageId === pending.clientUserMessageId
-              ? { ...message, state: "queued" as const }
+              ? { ...message, state: "failed" as const, error }
               : message),
           }
         : withoutOptimisticMessages(state.optimisticUserMessages, threadId, [pending.clientUserMessageId]),
@@ -136,7 +120,7 @@ export const createComposerSlice: StateCreator<AppStore, [], [], ComposerState> 
     return optimisticUserMessages === state.optimisticUserMessages ? state : { optimisticUserMessages };
   }),
   restorePrefill: (threadId, text) => set((state) => {
-    if (!text || Object.hasOwn(state.drafts, threadId)) return state;
+    if (!text || state.pendingSubmissions[threadId] || Object.hasOwn(state.drafts, threadId)) return state;
     return {
       drafts: { ...state.drafts, [threadId]: text },
       injectedPrefills: { ...state.injectedPrefills, [threadId]: text },

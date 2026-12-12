@@ -18,18 +18,17 @@ export interface RealtimeState {
 
 export interface ComposerState {
   drafts: Record<string, string>;
-  pendingSubmissions: Record<string, { draft: string; clientUserMessageId: string; state: "sending" | "uncertain" | "retryReady" }>;
+  pendingSubmissions: Record<string, { draft: string; clientUserMessageId: string; state: "sending" | "uncertain" }>;
   optimisticUserMessages: Record<string, OptimisticUserMessage[]>;
   injectedPrefills: Record<string, string>;
   queuedSubmissions: Record<string, QueuedSubmission[]>;
   queuedEffectiveSettings: Record<string, QueuedMessageSettings>;
   queuedTurnBarriers: Record<string, QueuedTurnBarrier>;
   setDraft(threadId: string, text: string): void;
-  beginSubmission(threadId: string, draft: string, clientUserMessageId: string, attachments?: UploadedAttachment[]): void;
+  beginSubmission(threadId: string, draft: string, clientUserMessageId: string, attachments?: UploadedAttachment[], source?: "composer" | "queue" | "retry", delivery?: MessageDelivery): void;
   acceptSubmission(threadId: string): void;
   markSubmissionUncertain(threadId: string): void;
-  markSubmissionRetryReady(threadId: string, clientUserMessageId?: string): void;
-  finishSubmission(threadId: string, clearDraft: boolean, returnToQueue?: boolean): void;
+  finishSubmission(threadId: string, outcome: "applied" | "failed", error?: string): void;
   reconcileOptimisticUserMessages(threadId: string, confirmedClientIds: readonly string[]): void;
   restorePrefill(threadId: string, text: string): void;
   enqueueSubmission(threadId: string, submission: QueuedSubmission): void;
@@ -40,9 +39,11 @@ export interface ComposerState {
 
 export interface OptimisticUserMessage {
   clientUserMessageId: string;
+  delivery?: MessageDelivery;
+  error?: string;
   text: string;
   attachments?: UploadedAttachment[];
-  state: "sending" | "queued" | "uncertain";
+  state: "sending" | "queued" | "uncertain" | "failed";
 }
 
 export interface QueuedSlashCommand {
@@ -65,6 +66,7 @@ export interface QueuedUserMessage {
 }
 
 export type QueuedMessageSettings = Pick<QueuedUserMessage, "model" | "reasoning" | "serviceTier" | "accessMode">;
+export type MessageDelivery = QueuedMessageSettings & { skillNames: string[]; expectedTurnId: string | null };
 export type QueuedSubmission = ({ kind: "command" } & QueuedSlashCommand) | ({ kind: "message" } & QueuedUserMessage);
 
 export type AppStore = RealtimeState & ComposerState;

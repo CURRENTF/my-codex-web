@@ -20,7 +20,7 @@ export const createRealtimeSlice: StateCreator<AppStore, [], [], RealtimeState> 
       delete injectedPrefills[threadId];
     }
     for (const [threadId, prefill] of Object.entries(sessionPrefills)) {
-      if (!prefill) continue;
+      if (!prefill || state.pendingSubmissions[threadId]) continue;
       const injected = injectedPrefills[threadId];
       if (!Object.hasOwn(drafts, threadId) || (injected !== undefined && drafts[threadId] === injected)) {
         drafts[threadId] = prefill;
@@ -82,14 +82,11 @@ export const createRealtimeSlice: StateCreator<AppStore, [], [], RealtimeState> 
     if (event.type === "uncertainTurn.applied" && event.threadId) {
       const pending = state.pendingSubmissions[event.threadId];
       if (!pending) return sequenced;
-      const drafts = { ...state.drafts };
       const pendingSubmissions = { ...state.pendingSubmissions };
-      if (drafts[event.threadId] === pending.draft) delete drafts[event.threadId];
       delete pendingSubmissions[event.threadId];
       const messages = state.optimisticUserMessages[event.threadId] ?? [];
       return {
         ...sequenced,
-        drafts,
         pendingSubmissions,
         optimisticUserMessages: {
           ...state.optimisticUserMessages,

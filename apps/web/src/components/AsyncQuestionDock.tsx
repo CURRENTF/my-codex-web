@@ -10,7 +10,7 @@ export function AsyncQuestionDock({ threadId, turns, onReplyAdded }: { threadId:
   const contentId = useId();
   const draft = useAppStore((state) => state.drafts[threadId] ?? "");
   const optimisticMessages = useAppStore((state) => state.optimisticUserMessages[threadId]);
-  const questions = pendingAsyncQuestionItems(turns, [draft, ...(optimisticMessages ?? []).map((message) => message.text)]);
+  const questions = pendingAsyncQuestionItems(turns, [draft, ...(optimisticMessages ?? []).filter((message) => message.state !== "failed").map((message) => message.text)]);
   const latestId = questions[0]?.id;
   const count = questions.reduce((total, item) => total + item.questions.length, 0);
   useEffect(() => { setCollapsed(false); }, [latestId]);

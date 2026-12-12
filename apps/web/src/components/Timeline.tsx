@@ -209,13 +209,20 @@ function TurnErrorGroup({ errors, status, positionKnown, hasLaterItems }: { erro
 
 const EMPTY_OPTIMISTIC_MESSAGES: OptimisticUserMessage[] = [];
 
-function OptimisticMessages({ messages, cwd }: { messages: OptimisticUserMessage[]; cwd: string }) {
+type RetryMessage = (message: OptimisticUserMessage) => void;
+
+function OptimisticMessages({ messages, cwd, onRetry }: { messages: OptimisticUserMessage[]; cwd: string; onRetry?: RetryMessage }) {
   if (!messages.length) return null;
   return <section className="turn-block optimistic-message-block" aria-live="polite">{messages.map((message) => {
     const label = message.state === "sending" ? "发送中" : message.state === "uncertain" ? "正在确认" : "排队中";
     return <div className={`pending-user-message ${message.text ? "has-copy" : ""}`} data-state={message.state} data-client-user-message-id={message.clientUserMessageId} data-user-message-id={`optimistic:${message.clientUserMessageId}`} key={message.clientUserMessageId}>
       {message.text && <UserMessageCopy text={message.text} />}
-      <div className={message.attachments?.length ? "message-with-attachments" : undefined}>{message.text && <div className="pending-user-text agent-message-text"><MarkdownMessage text={message.text} cwd={cwd} /></div>}<AttachmentList attachments={(message.attachments ?? []).map((attachment) => ({ key: attachment.id, kind: attachment.kind, name: attachment.name, url: attachment.kind === "image" ? attachment.url : `${attachment.url}?download=1`, detail: `${Math.ceil(attachment.size / 1_024)} KiB` }))} /><span className="pending-user-status"><SpinnerGap className="spinning" size={12} />{label}</span></div>
+      {message.state === "failed" && <button type="button" className="user-message-retry" aria-label="发送失败，点击重试"
+        data-tooltip={message.error ? `发送失败，点击重试：${message.error}` : "发送失败，点击重试"}
+        disabled={!onRetry} onClick={() => onRetry?.(message)}><WarningCircle size={19} weight="fill" /></button>}
+      <div className={message.attachments?.length ? "message-with-attachments" : undefined}>{message.text && <div className="pending-user-text agent-message-text"><MarkdownMessage text={message.text} cwd={cwd} /></div>}<AttachmentList attachments={(message.attachments ?? []).map((attachment) => ({ key: attachment.id, kind: attachment.kind, name: attachment.name, url: attachment.kind === "image" ? attachment.url : `${attachment.url}?download=1`, detail: `${Math.ceil(attachment.size / 1_024)} KiB` }))} />
+        {message.state !== "failed" && <span className="pending-user-status"><SpinnerGap className="spinning" size={12} />{label}</span>}
+      </div>
     </div>;
   })}</section>;
 }
@@ -239,7 +246,7 @@ function TurnBlock({ turn, previousTurnId, canFork, onFork, onSideChat, onOpenDi
   </section>;
 }
 
-export function Timeline({ threadId, turns, canFork = true, cwd, onFork, onSideChat, emptyActions, sessions, onOpenThread }: { sessions?: SessionSummary[]; onOpenThread?(threadId: string): void; threadId: string; turns: CodexTurn[]; canFork?: boolean; cwd: string; onFork(turnId: string | null, position: "before" | "after", sourceTurnId: string): void; onSideChat(turnId: string): void; emptyActions?: ReactNode }) {
+export function Timeline({ threadId, onRetry, turns, canFork = true, cwd, onFork, onSideChat, emptyActions, sessions, onOpenThread }: { onRetry?: RetryMessage; sessions?: SessionSummary[]; onOpenThread?(threadId: string): void; threadId: string; turns: CodexTurn[]; canFork?: boolean; cwd: string; onFork(turnId: string | null, position: "before" | "after", sourceTurnId: string): void; onSideChat(turnId: string): void; emptyActions?: ReactNode }) {
   const showUserMessageRail = useComposerPreferences((state) => state.showUserMessageRail);
   const staticTimeline = useRef<HTMLDivElement>(null);
   const virtualTimeline = useRef<VirtuosoHandle>(null);
@@ -323,7 +330,7 @@ export function Timeline({ threadId, turns, canFork = true, cwd, onFork, onSideC
     navigationFrame.current = requestAnimationFrame(() => findRenderedMessage(32));
   };
   const empty = <div className="timeline-empty"><div className="empty-mark"><TerminalWindow size={26} /></div><h2>准备开始</h2><p>描述要在这个 Project 中完成的任务。</p>{emptyActions}</div>;
-  const optimistic = <OptimisticMessages messages={visibleOptimisticMessages} cwd={cwd} />;
+  const optimistic = <OptimisticMessages onRetry={onRetry} messages={visibleOptimisticMessages} cwd={cwd} />;
   const timeline = !hasContent ? empty : useStaticTimeline
     ? <div ref={staticTimeline} className="timeline timeline-static">{turns.map((turn, index) => { const boundary = forkBoundaryForTurn(turns, index); return <TurnBlock key={turn.id} turn={turn} previousTurnId={boundary.previousCompletedTurnId} canFork={canFork && boundary.canFork} onFork={onFork} onSideChat={onSideChat} onOpenDiff={setSelectedDiff} cwd={cwd} />; })}{optimistic}</div>
     : <Virtuoso ref={virtualTimeline} className="timeline" data={turns} followOutput="smooth" initialTopMostItemIndex={Math.max(0, turns.length - 1)} components={{ Footer: () => optimistic }} itemContent={(index, turn) => { const boundary = forkBoundaryForTurn(turns, index); return <TurnBlock turn={turn} previousTurnId={boundary.previousCompletedTurnId} canFork={canFork && boundary.canFork} onFork={onFork} onSideChat={onSideChat} onOpenDiff={setSelectedDiff} cwd={cwd} />; }} />;

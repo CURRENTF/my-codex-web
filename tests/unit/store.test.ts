@@ -28,8 +28,10 @@ describe("optimistic user-message lifecycle", () => {
       { clientUserMessageId: "message-1", text: "follow up", state: "sending" },
     ]);
 
-    store.acceptSubmission("thread-1");
     expect(useAppStore.getState().drafts["thread-1"]).toBeUndefined();
+    store.setDraft("thread-1", "follow up"); // A new draft can have exactly the same text.
+    store.acceptSubmission("thread-1");
+    expect(useAppStore.getState().drafts["thread-1"]).toBe("follow up");
     expect(useAppStore.getState().pendingSubmissions["thread-1"]).toBeUndefined();
     expect(useAppStore.getState().optimisticUserMessages["thread-1"]?.[0]?.state).toBe("queued");
 
@@ -63,14 +65,16 @@ describe("optimistic user-message lifecycle", () => {
     expect(useAppStore.getState().optimisticUserMessages["thread-1"]?.map((message) => message.clientUserMessageId)).toEqual(["message-2"]);
   });
 
-  it("removes a failed optimistic message while preserving its draft", () => {
+  it("keeps a failed message in place without refilling the draft", () => {
     const store = useAppStore.getState();
     store.setDraft("thread-1", "try again");
     store.beginSubmission("thread-1", "try again", "message-1");
-    store.finishSubmission("thread-1", false);
+    store.finishSubmission("thread-1", "failed");
 
-    expect(useAppStore.getState().drafts["thread-1"]).toBe("try again");
-    expect(useAppStore.getState().optimisticUserMessages["thread-1"]).toBeUndefined();
+    expect(useAppStore.getState().drafts["thread-1"]).toBeUndefined();
+    expect(useAppStore.getState().optimisticUserMessages["thread-1"]).toMatchObject([
+      { text: "try again", state: "failed", clientUserMessageId: "message-1" },
+    ]);
   });
 });
 
@@ -136,7 +140,7 @@ describe("queued submission lifecycle", () => {
     expect(useAppStore.getState().optimisticUserMessages["thread-1"]?.[0]?.state).toBe("queued");
   });
 
-  it("returns a failed head requirement to queued state without moving it behind later items", () => {
+  it("marks a failed head requirement without moving it behind later items", () => {
     const later = {
       ...message,
       text: "later",
@@ -146,13 +150,14 @@ describe("queued submission lifecycle", () => {
     };
     useAppStore.getState().enqueueSubmission("thread-1", message);
     useAppStore.getState().enqueueSubmission("thread-1", later);
-    useAppStore.getState().beginSubmission("thread-1", message.text, message.clientUserMessageId);
-    useAppStore.getState().finishSubmission("thread-1", false, true);
-    useAppStore.getState().enqueueSubmission("thread-1", message);
+    useAppStore.getState().setDraft("thread-1", message.text);
+    useAppStore.getState().beginSubmission("thread-1", message.text, message.clientUserMessageId, [], "queue");
+    expect(useAppStore.getState().drafts["thread-1"]).toBe(message.text);
+    useAppStore.getState().finishSubmission("thread-1", "failed");
 
     expect(useAppStore.getState().queuedSubmissions["thread-1"]?.map((item) => item.clientRequestId)).toEqual(["request-next", "request-later"]);
     expect(useAppStore.getState().optimisticUserMessages["thread-1"]?.map((item) => [item.clientUserMessageId, item.state])).toEqual([
-      ["message-next", "queued"],
+      ["message-next", "failed"],
       ["message-later", "queued"],
     ]);
   });
@@ -399,15 +404,15 @@ describe("live delta lifecycle", () => {
       payload: { turn: { id: "other-tab-turn", status: "inProgress", items: [], startedAt: 8, completedAt: null, durationMs: null } },
     });
 
-    expect(useAppStore.getState().drafts["thread-1"]).toBe("keep this steer");
+    expect(useAppStore.getState().drafts["thread-1"]).toBeUndefined();
     expect(useAppStore.getState().pendingSubmissions["thread-1"]).toMatchObject({
       draft: "keep this steer",
       clientUserMessageId: "steer-message-1",
       state: "sending",
     });
 
-    store.finishSubmission("thread-1", false);
-    expect(useAppStore.getState().drafts["thread-1"]).toBe("keep this steer");
+    store.finishSubmission("thread-1", "failed");
+    expect(useAppStore.getState().optimisticUserMessages["thread-1"]?.[0]).toMatchObject({ text: "keep this steer", state: "failed" });
     expect(useAppStore.getState().pendingSubmissions["thread-1"]).toBeUndefined();
   });
 

@@ -2,7 +2,7 @@ import { sessionBackend, backendCapabilities, resolveAgyModel, type BackendId } 
 import { useBackendCatalog } from "../lib/backend-catalog";
 import { PromptSchedule } from "./PromptSchedule";
 import { composerWordCount, useComposerPreferences } from "../features/composer/composer-preferences";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { ArrowUp, ClockCounterClockwise, Command, Cube, Lightning, Paperclip, SpinnerGap, Square, WarningCircle, X } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AccessMode, AccountRateLimits, ContextUsage, Goal, ModelOption, Project, RuntimeState, SessionSettings, SessionTurn, UploadedAttachment } from "@codex-web/shared-types";
@@ -14,7 +14,7 @@ import { expectedSteerTurnId, isTurnFinishedConflict } from "../features/compose
 import { resizeComposerTextarea } from "../features/composer/composer-textarea";
 import { refreshProjectAvailabilityAfterError } from "../lib/project-refresh";
 import { fastServiceTierForModel, serviceTierForModel } from "../features/composer/service-tier";
-import { useAppStore, type QueuedMessageSettings, type QueuedSubmission } from "../state/store";
+import { useAppStore, type MessageDelivery, type OptimisticUserMessage, type QueuedMessageSettings, type QueuedSubmission } from "../state/store";
 import { createPortal } from "react-dom";
 import { ErrorNotice } from "./ErrorNotice";
 import { SettingsSelect } from "./SettingsSelect";
@@ -54,7 +54,8 @@ function normalizeAccessMode(value: string): AccessMode | null {
   return null;
 }
 
-export function Composer({ errorTarget, threadId, project, models: suppliedModels, runtimeState, activeTurnId, backgroundTaskCount = 0, uncertainTurnStart = false, initialSettings, goal = null, contextUsage, latestCompletedTurnId = null, latestTurnId = null, latestTurnStatus = null, compact = false, disabled = false, onTextareaReady, onAccessModeChange, onForkLatest, onOpenSideChat }: {
+export function Composer({ retryRef, errorTarget, threadId, project, models: suppliedModels, runtimeState, activeTurnId, backgroundTaskCount = 0, uncertainTurnStart = false, initialSettings, goal = null, contextUsage, latestCompletedTurnId = null, latestTurnId = null, latestTurnStatus = null, compact = false, disabled = false, onTextareaReady, onAccessModeChange, onForkLatest, onOpenSideChat }: {
+  retryRef?: Ref<(message: OptimisticUserMessage) => void>;
   errorTarget?: HTMLElement | null;
   threadId: string; project: Project; models: ModelOption[]; runtimeState: RuntimeState; activeTurnId?: string; backgroundTaskCount?: number;
   uncertainTurnStart?: boolean;
@@ -80,13 +81,11 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
   const queryClient = useQueryClient(); const textarea = useRef<HTMLTextAreaElement>(null); const fileInput = useRef<HTMLInputElement>(null);
   const bindTextarea = useCallback((element: HTMLTextAreaElement | null) => { textarea.current = element; onTextareaReady?.(element); }, [onTextareaReady]);
   const steerDraftTurnId = useRef<string | null>(null);
-  const submittedAttachmentIds = useRef<string[]>([]);
   const draft = useAppStore((state) => state.drafts[threadId] ?? ""); const setDraft = useAppStore((state) => state.setDraft);
   const pendingSubmission = useAppStore((state) => state.pendingSubmissions[threadId]);
   const beginSubmission = useAppStore((state) => state.beginSubmission);
   const acceptSubmission = useAppStore((state) => state.acceptSubmission);
   const markSubmissionUncertain = useAppStore((state) => state.markSubmissionUncertain);
-  const markSubmissionRetryReady = useAppStore((state) => state.markSubmissionRetryReady);
   const finishSubmission = useAppStore((state) => state.finishSubmission);
   const queuedEffectiveSettings = useAppStore((state) => state.queuedEffectiveSettings[threadId]);
   const initialModel = queuedEffectiveSettings?.model ?? initialSettings.model ?? (codexFeatures ? project.defaultModel : null) ?? models.find((item) => item.isDefault)?.model ?? models[0]?.model ?? "";
@@ -306,29 +305,31 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
     updateDraft("$", 1); setFeedback(null); return {};
   }, [backend, accessMode, contextUsage, fastMode, goal, latestCompletedTurnId, model, models, onAccessModeChange, onForkLatest, onOpenSideChat, persistAccessMode, queryClient, reasoning, runtimeState, selectedModel, threadId, updateDraft]);
 
-  const send = useMutation({ mutationFn: async ({ expectedTurnId }: { expectedTurnId?: string | null } = {}) => {
-    const submittedDraft = draft; const submittedAttachments = [...attachments]; const text = submittedDraft.trim(); if (!text && !submittedAttachments.length) return;
-    const clientRequestId = requestId();
-    const retry = !expectedTurnId && pendingSubmission?.state === "retryReady" && pendingSubmission.draft === submittedDraft;
-    const clientUserMessageId = retry ? pendingSubmission.clientUserMessageId : requestId();
-    const skillNames = referencedSkillNames(text, skills.data ?? []);
-    submittedAttachmentIds.current = submittedAttachments.map((attachment) => attachment.id);
-    beginSubmission(threadId, submittedDraft, clientUserMessageId, submittedAttachments);
-    if (expectedTurnId) {
-      try {
-        return await api(`/api/sessions/${threadId}/steer`, { method: "POST", body: JSON.stringify({ text, skillNames, attachmentIds: submittedAttachments.map((attachment) => attachment.id), expectedTurnId, clientRequestId, clientUserMessageId }) });
-      } catch (error) {
-        if (!isTurnFinishedConflict(error)) throw error;
-        steerDraftTurnId.current = null;
+  const send = useMutation({
+    networkMode: "always",
+    mutationFn: async ({ expectedTurnId, text, clientUserMessageId, attachmentIds, skillNames, model, reasoning, serviceTier, accessMode }: MessageDelivery & {
+      text: string; clientUserMessageId: string; attachmentIds: string[];
+    }) => {
+      const clientRequestId = requestId();
+      if (expectedTurnId) {
+        try {
+          return await api(`/api/sessions/${threadId}/steer`, { method: "POST", body: JSON.stringify({ text, skillNames, attachmentIds, expectedTurnId, clientRequestId, clientUserMessageId }) });
+        } catch (error) {
+          if (!isTurnFinishedConflict(error)) throw error;
+        }
       }
-    }
-    return api(`/api/sessions/${threadId}/turns`, { method: "POST", body: JSON.stringify({ text, skillNames, attachmentIds: submittedAttachments.map((attachment) => attachment.id), model, reasoning, serviceTier, accessMode, clientRequestId: expectedTurnId ? requestId() : clientRequestId, clientUserMessageId }) });
-  }, onSuccess: () => { const sent = new Set(submittedAttachmentIds.current); submittedAttachmentIds.current = []; steerDraftTurnId.current = null; acceptSubmission(threadId); setAttachments((current) => current.filter((attachment) => !sent.has(attachment.id))); setResolutionMessage(null); setFeedback(null); void queryClient.invalidateQueries({ queryKey: ["sessions"] }); }, onError: (error) => {
-    void queryClient.invalidateQueries({ queryKey: ["session", threadId] }); void queryClient.invalidateQueries({ queryKey: ["sessions"] });
-    if (apiErrorCode(error) === "operation_uncertain") { markSubmissionUncertain(threadId); return; }
-    finishSubmission(threadId, false);
-    void refreshProjectAvailabilityAfterError(error, (queryKey) => queryClient.invalidateQueries({ queryKey }));
-  } });
+      return api(`/api/sessions/${threadId}/turns`, { method: "POST", body: JSON.stringify({ text, skillNames, attachmentIds, model, reasoning, serviceTier, accessMode, clientRequestId: expectedTurnId ? requestId() : clientRequestId, clientUserMessageId }) });
+    }, onSuccess: () => {
+      acceptSubmission(threadId);
+      setResolutionMessage(null); setFeedback(null);
+      void queryClient.invalidateQueries({ queryKey: ["sessions"] });
+    }, onError: (error) => {
+      void queryClient.invalidateQueries({ queryKey: ["session", threadId] }); void queryClient.invalidateQueries({ queryKey: ["sessions"] });
+      if (apiErrorCode(error) === "operation_uncertain") { markSubmissionUncertain(threadId); return; }
+      finishSubmission(threadId, "failed", error.message);
+      void refreshProjectAvailabilityAfterError(error, (queryKey) => queryClient.invalidateQueries({ queryKey }));
+    },
+  });
 
   const {
     queuedUserMessage, queuedRows, sendingQueuedMessage, enqueueSubmission, waitForActiveTurn,
@@ -338,29 +339,28 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
     queuedCommandPendingId, setQueuedCommandPendingId, executeSlashCommand, setFeedback, apiErrorCode,
   });
 
+  const uncertainQueuedMessage = queuedUserMessage && (!pendingSubmission || queuedUserMessage.clientUserMessageId === pendingSubmission.clientUserMessageId)
+    ? queuedUserMessage : undefined;
   const resolveUncertainTurn = useMutation({
     mutationFn: () => api<{ status: "notApplied" | "alreadyResolved"; clientUserMessageId?: string; draft?: string; attachmentIds?: string[] }>(`/api/sessions/${threadId}/resolve-uncertain-turn`, { method: "POST", body: JSON.stringify({ clientRequestId: newClientRequestId() }) }),
     onSuccess: (result) => {
       send.reset();
       if (result.status === "notApplied") {
-        if (queuedUserMessage) {
-          removeQueuedSubmission(threadId, queuedUserMessage.clientRequestId);
-          setDraft(threadId, result.draft ?? queuedUserMessage.text);
-          setAttachments(queuedUserMessage.attachments ?? []);
-          setDeliveryMode(supportsSteer ? "steer" : "queue");
+        if (!pendingSubmission && (result.draft || uncertainQueuedMessage)) {
+          beginSubmission(threadId, result.draft ?? uncertainQueuedMessage?.text ?? "", result.clientUserMessageId ?? uncertainQueuedMessage?.clientUserMessageId ?? requestId(), uncertainQueuedMessage?.attachments, "retry");
         }
-        if (result.draft && !pendingSubmission) { setDraft(threadId, result.draft); beginSubmission(threadId, result.draft, result.clientUserMessageId ?? requestId()); }
-        markSubmissionRetryReady(threadId, result.clientUserMessageId);
-      } else if (queuedUserMessage) {
-        removeQueuedSubmission(threadId, queuedUserMessage.clientRequestId, true);
+        finishSubmission(threadId, "failed", "已核实先前请求未执行");
+      } else {
+        finishSubmission(threadId, "applied");
+        if (uncertainQueuedMessage) removeQueuedSubmission(threadId, uncertainQueuedMessage.clientRequestId, true);
       }
-      setResolutionMessage(result.status === "notApplied" ? "当前快照未发现先前请求；再次发送将复用原消息 ID，避免迟到请求造成重复 Turn。" : "Codex 已先一步更新该 Session；请查看 Timeline，草稿未重复发送。");
+      setResolutionMessage(result.status === "notApplied" ? null : "Codex 已先一步更新该 Session；请查看 Timeline，草稿未重复发送。");
       void queryClient.invalidateQueries({ queryKey: ["session", threadId] }); void queryClient.invalidateQueries({ queryKey: ["sessions"] }); textarea.current?.focus();
     },
     onError: (error) => {
       send.reset(); const code = apiErrorCode(error); if (code === "uncertain_turn_applied") {
-        finishSubmission(threadId, true);
-        if (queuedUserMessage) removeQueuedSubmission(threadId, queuedUserMessage.clientRequestId, true);
+        finishSubmission(threadId, "applied");
+        if (uncertainQueuedMessage) removeQueuedSubmission(threadId, uncertainQueuedMessage.clientRequestId, true);
       }
       setResolutionMessage(code === "uncertain_turn_applied" ? "先前请求已出现在 Session 中，未重复发送；请查看 Timeline。" : `无法确认先前请求状态：${error.message}`);
       void queryClient.invalidateQueries({ queryKey: ["session", threadId] }); void queryClient.invalidateQueries({ queryKey: ["sessions"] });
@@ -396,9 +396,29 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
   };
 
   const rememberSteerIntent = () => { if (deliveryMode === "steer" && running && activeTurnId) steerDraftTurnId.current ??= activeTurnId; };
+  const sending = send.isPending || sendingQueuedMessage || !!pendingSubmission || uncertainTurnStart;
+  const deliver = (text: string, files: UploadedAttachment[], clientUserMessageId: string, source: "composer" | "retry", delivery: MessageDelivery) => {
+    beginSubmission(threadId, text, clientUserMessageId, files, source, delivery);
+    if (source === "composer") {
+      steerDraftTurnId.current = null;
+      if (files.length) setAttachments([]);
+      resetMenu();
+    }
+    send.mutate({ ...delivery, text: text.trim(), clientUserMessageId, attachmentIds: files.map((file) => file.id) });
+  };
+  useImperativeHandle(retryRef, () => (message) => {
+    if (blocked || sending || message.state !== "failed") return;
+    if (queuedUserMessage?.clientUserMessageId === message.clientUserMessageId) {
+      retryQueuedSubmission();
+      return;
+    }
+    deliver(message.text, message.attachments ?? [], message.clientUserMessageId, "retry", message.delivery ?? {
+      ...effectiveSettings.current, skillNames: referencedSkillNames(message.text, skills.data ?? []), expectedTurnId: null,
+    });
+  });
   const submit = () => {
     setConfirmedDraft(null);
-    if (blocked || send.isPending || uploadingCount > 0 || !hasPayload) return;
+    if (blocked || sending || uploadingCount > 0 || !hasPayload) return;
     const parsed = parseSlashCommand(draft);
     if (parsed && (codexFeatures || isSupportedSlashCommand(parsed.name))) {
       if (attachments.length) { setFeedback({ tone: "error", text: "Slash 命令不能附带附件；请先移除附件或改为普通消息。" }); return; }
@@ -409,7 +429,10 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
       return;
     }
     if (running && deliveryMode === "queue") { queueMessage(draft); return; }
-    const expectedTurnId = expectedSteerTurnId(steerDraftTurnId.current, running, activeTurnId); send.mutate({ expectedTurnId });
+    const expectedTurnId = expectedSteerTurnId(steerDraftTurnId.current, running, activeTurnId);
+    deliver(draft, attachments, requestId(), "composer", {
+      model, reasoning, serviceTier, accessMode, expectedTurnId, skillNames: referencedSkillNames(draft.trim(), skills.data ?? []),
+    });
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -432,7 +455,7 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
   const stopPrimaryAction = running && !hasPayload;
   const primaryActionDisabled = stopPrimaryAction
     ? interrupt.isPending
-    : blocked || !hasPayload || uploadingCount > 0 || send.isPending || sendingQueuedMessage || (running && deliveryMode === "steer" && !activeTurnId && !parseSlashCommand(draft));
+    : blocked || !hasPayload || uploadingCount > 0 || sending || (running && deliveryMode === "steer" && !activeTurnId && !parseSlashCommand(draft));
   const runPrimaryAction = () => {
     if (stopPrimaryAction) interrupt.mutate();
     else submit();
@@ -440,7 +463,7 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
 
   return <div className={`composer-wrap ${compact ? "compact" : ""}`}>
     {backgroundTaskCount > 0 && <div className="composer-background-status" role="status"><SpinnerGap size={14} className="spinning" aria-hidden="true" /><span>{backgroundTaskCount === 1 ? "后台任务运行中" : `${backgroundTaskCount} 个后台任务运行中`}</span></div>}
-    {uncertainTurnStart && <div className="uncertain-turn"><WarningCircle size={16} weight="fill" /><span>Codex 未确认上一条消息是否开始执行。为避免重复任务，请先显式核实；当前草稿不会丢失。</span><button disabled={resolveUncertainTurn.isPending} onClick={() => resolveUncertainTurn.mutate()}>{resolveUncertainTurn.isPending ? "正在核实…" : "确认未执行，恢复输入"}</button></div>}
+    {uncertainTurnStart && <div className="uncertain-turn"><WarningCircle size={16} weight="fill" /><span>Codex 未确认上一条消息是否开始执行。为避免重复任务，请先显式核实；当前草稿不会丢失。</span><button disabled={resolveUncertainTurn.isPending} onClick={() => resolveUncertainTurn.mutate()}>{resolveUncertainTurn.isPending ? "正在核实…" : "核实发送结果"}</button></div>}
     {!!queuedRows.length && <div className="queued-submission-list" aria-label={`排队内容，共 ${queuedRows.length} 项`}>
       <div className="queued-submission-heading"><ClockCounterClockwise size={15} weight="fill" /><span>排队内容</span><small>{queuedRows.length} 项</small></div>
       {queuedRows.map(({ submission, pending, canRetry, summary, status }, index) =>
@@ -487,7 +510,6 @@ export function Composer({ errorTarget, threadId, project, models: suppliedModel
       {feedback?.tone === "error" && <ErrorNotice key={`feedback-${feedback.text}`} message={feedback.text} onDismiss={() => setFeedback(null)} />}
       {skills.isError && trigger?.kind === "skill" && <ErrorNotice key={`skills-${skills.errorUpdatedAt}`} message={`Skills 加载失败：${skills.error.message}`} timestamp={skills.errorUpdatedAt} />}
       {persistAccessMode.error && <ErrorNotice key={`access-${persistAccessMode.submittedAt}`} message={`权限设置保存失败：${persistAccessMode.error.message}`} onDismiss={() => persistAccessMode.reset()} />}
-      {send.error && !uncertainTurnStart && !resolutionMessage && <ErrorNotice key={`send-${send.submittedAt}`} message={`发送失败：${send.error.message}`} onDismiss={() => send.reset()} />}
       {interrupt.error && <ErrorNotice key={`interrupt-${interrupt.submittedAt}`} message={`停止失败：${interrupt.error.message}`} onDismiss={() => interrupt.reset()} />}
     </>, errorTarget)}
   </div>;

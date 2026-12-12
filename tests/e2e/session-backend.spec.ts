@@ -172,9 +172,39 @@ test("switches empty-session backends and creates without waiting for catalog or
     await page.unrouteAll({ behavior: "wait" });
 
     // Once a conversation has history, the empty-state switch disappears.
-    await page.getByRole("textbox", { name: "消息", exact: true }).fill("hello");
-    await page.getByRole("button", { name: "发送或执行命令", exact: true }).click();
+    const composer = page.getByRole("textbox", { name: "消息", exact: true });
+    let releaseSend!: () => void;
+    const sendGate = new Promise<void>((resolve) => { releaseSend = resolve; });
+    await page.route("**/api/sessions/*/turns", async (route) => {
+      await sendGate;
+      await route.abort("connectionreset");
+    }, { times: 1 });
+    await composer.fill("hello");
+    const request = page.waitForRequest("**/api/sessions/*/turns");
+    await composer.press("Enter");
+    try {
+      expect(await composer.inputValue()).toBe("");
+      await page.keyboard.insertText("、");
+      expect((await request).postDataJSON().text).toBe("hello");
+      expect(await composer.inputValue()).toBe("、");
+      await expect(page.locator(".pending-user-message")).toContainText("hello");
+    } finally {
+      releaseSend();
+    }
+    const failed = page.locator('.pending-user-message[data-state="failed"]');
+    const retry = failed.getByRole("button", { name: "发送失败，点击重试" });
+    await expect(retry).toBeEnabled();
+    await expect(failed.getByRole("button", { name: "复制用户消息" })).toBeVisible();
+    await expect(composer).toHaveValue("、");
+    await failed.screenshot({ path: test.info().outputPath("send-failed.png") });
+    const retryRequest = page.waitForRequest("**/api/sessions/*/turns");
+    await retry.click();
+    const original = (await request).postDataJSON();
+    const retried = (await retryRequest).postDataJSON();
+    expect(retried.clientRequestId).not.toBe(original.clientRequestId);
+    expect(retried).toEqual({ ...original, clientRequestId: retried.clientRequestId });
     await expect(page.locator(".user-message").filter({ hasText: "hello" })).toBeVisible();
+    await expect(page.locator(".pending-user-message")).toHaveCount(0);
     if (splitThinking) await expect(page.getByText("Configured fixture-model / xhigh", { exact: true })).toBeVisible();
     await expect(page.locator(".session-header .breadcrumb strong")).toHaveText("AGY Native Title");
     await expect(page.locator(".sidebar").getByText("AGY Native Title", { exact: true })).toBeVisible();
@@ -184,7 +214,11 @@ test("switches empty-session backends and creates without waiting for catalog or
       const session = await fetch(`/api/sessions/${id}`).then((response) => response.json());
       return session.thread.turns[0]?.status;
     }, threadId)).toBe("completed");
+    await expect(composer).toHaveValue("、");
 
+    // A failed attachment-only message stays in the timeline even with an empty editor.
+    await composer.fill("");
+    await page.route("**/api/sessions/*/turns", (route) => route.fulfill({ status: 503, json: { error: "Test rejection" } }), { times: 1 });
     await page.getByRole("textbox", { name: "消息", exact: true }).evaluate((input, data) => {
       const bytes = Uint8Array.from(atob(data), (value) => value.charCodeAt(0));
       const clipboardData = new DataTransfer();
@@ -192,8 +226,22 @@ test("switches empty-session backends and creates without waiting for catalog or
       input.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData }));
     }, imageData);
     await expect(page.locator(".attachment-chip img[alt='diagram.png']")).toBeVisible();
+    const imageRequest = page.waitForRequest("**/api/sessions/*/turns");
     await page.getByRole("button", { name: "发送或执行命令", exact: true }).click();
+    await expect(retry).toBeEnabled();
+    await expect(failed.locator("img[alt='diagram.png']")).toBeVisible();
+    await expect(page.locator(".attachment-chip")).toHaveCount(0);
+    await composer.fill("下一条");
+    const imageRetry = page.waitForRequest("**/api/sessions/*/turns");
+    await retry.click();
+    const sentImage = (await imageRequest).postDataJSON();
+    expect(sentImage.attachmentIds).toHaveLength(1);
+    expect((await imageRetry).postDataJSON()).toMatchObject({
+      text: "", clientUserMessageId: sentImage.clientUserMessageId, attachmentIds: sentImage.attachmentIds,
+    });
     await expect(page.getByText("Saw the image", { exact: true })).toBeVisible();
+    await expect(page.locator(".pending-user-message")).toHaveCount(0);
+    await expect(composer).toHaveValue("下一条");
     await page.reload();
     await expect(page.locator(".user-message img[alt='diagram.png']")).toBeVisible();
     await expect(page.locator(".session-header .breadcrumb strong")).toHaveText("AGY Native Title");

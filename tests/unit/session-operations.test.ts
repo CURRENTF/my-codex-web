@@ -312,6 +312,10 @@ describe("session operation rules", () => {
       clientUserMessageId: "message-rejected", attachmentIds: ["attachment-file"],
     }, "request-rejected")).rejects.toThrow("turn rejected");
 
+    await expect(service.startTurn("thread-1", "", {
+      clientUserMessageId: "message-rejected", attachmentIds: ["attachment-file"],
+    }, "request-retry")).rejects.toThrow("turn rejected");
+    expect(adapter.startTurn).toHaveBeenCalledTimes(2);
     expect(attachments.releaseClaims).toHaveBeenCalledWith(["attachment-file"]);
     expect(repositories.removeMessageAttachmentReferences).toHaveBeenCalledWith("thread-1", "message-rejected");
   });

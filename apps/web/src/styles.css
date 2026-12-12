@@ -455,7 +455,7 @@ code, pre { font-family: var(--mono); }
 .user-message, .pending-user-message { display: flex; justify-content: flex-end; align-items: flex-end; gap: 6px; margin-bottom: 22px; }
 .user-message > div, .pending-user-message > div { max-width: min(650px, 86%); padding: 10px 13px; border-radius: 14px 14px 4px 14px; background: var(--surface-hover); color: var(--text); line-height: 1.55; white-space: pre-wrap; }
 .user-message.has-copy > div, .pending-user-message.has-copy > div { max-width: min(650px, 86%, calc(100% - 34px)); }
-.user-message-copy { display: grid; width: 28px; height: 28px; flex: 0 0 28px; place-items: center; padding: 0; border-radius: 6px; background: transparent; color: var(--text-faint); cursor: pointer; transition: background-color .14s ease, color .14s ease; }
+.user-message-copy, .user-message-retry { display: grid; width: 28px; height: 28px; flex: 0 0 28px; place-items: center; padding: 0; border-radius: 6px; background: transparent; color: var(--text-faint); cursor: pointer; transition: background-color .14s ease, color .14s ease; }
 .user-message-copy:hover, .user-message-copy:focus-visible { background: var(--surface-hover); color: var(--text); }
 .user-message-copy[data-state="copied"] { color: var(--success); }
 .user-message-copy[data-state="error"] { color: var(--danger); }
@@ -478,6 +478,11 @@ code, pre { font-family: var(--mono); }
 .pending-user-message[data-state="uncertain"] > div { border-color: color-mix(in srgb, var(--warning) 35%, var(--line)); background: color-mix(in srgb, var(--surface-hover) 91%, var(--warning) 9%); }
 .pending-user-status { display: inline-flex; align-items: center; justify-self: end; gap: 4px; color: var(--text-faint); font-size: 10px; line-height: 1; }
 .pending-user-message[data-state="uncertain"] .pending-user-status { color: var(--warning); }
+.pending-user-message[data-state="failed"] > div { min-width: 0; border-color: transparent; background: var(--surface-hover); }
+.pending-user-message.has-copy[data-state="failed"] > div { max-width: min(650px, calc(100% - 68px)); }
+.user-message-retry { color: var(--danger); }
+.user-message-retry:hover, .user-message-retry:focus-visible { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.user-message-retry:disabled { opacity: .65; cursor: default; }
 .agent-message { display: grid; gap: 9px; margin: 12px 0 14px; color: var(--text); font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
 .native-notice { --notice-color: var(--text-soft); margin: 12px 0; padding: 4px 12px; border-left: 2px solid var(--notice-color); overflow-wrap: anywhere; font-size: 12px; line-height: 1.55; }
 .native-notice.warning { --notice-color: var(--warning); }
