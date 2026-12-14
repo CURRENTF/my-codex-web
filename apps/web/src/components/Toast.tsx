@@ -1,18 +1,20 @@
 import { useEffect, useState, type ReactNode } from "react";
 
-export function Toast({ eventId, children, durationMs = 4000 }: {
-  eventId: string | null;
+export function Toast({ onceKey, children, durationMs = 4000 }: {
+  onceKey: string;
   children: ReactNode;
   durationMs?: number;
 }) {
-  const [dismissedId, setDismissedId] = useState<string | null>(null);
-  const visible = eventId !== null && eventId !== dismissedId;
+  const storageKey = `codex-web:toast:${onceKey}`;
+  const [visible, setVisible] = useState(() => !sessionStorage.getItem(storageKey));
 
   useEffect(() => {
     if (!visible) return;
-    const timer = window.setTimeout(() => setDismissedId(eventId), durationMs);
+    // Record the first display even when the task finishes before the timeout.
+    sessionStorage.setItem(storageKey, "1");
+    const timer = window.setTimeout(() => setVisible(false), durationMs);
     return () => window.clearTimeout(timer);
-  }, [eventId, visible, durationMs]);
+  }, [storageKey, visible, durationMs]);
 
-  return visible ? <div key={eventId} role="status" className="toast" style={{ animationDuration: `${durationMs}ms` }}>{children}</div> : null;
+  return visible ? <div role="status" className="toast" style={{ animationDuration: `${durationMs}ms` }}>{children}</div> : null;
 }

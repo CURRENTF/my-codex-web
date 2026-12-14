@@ -108,9 +108,7 @@ export function App() {
     sideRuntime && sideSessionForWarning.data ? { state: sideRuntime.state, accessMode: sideSessionForWarning.data.settings.accessMode } : null,
   );
 
-  const parallelWriteEventId = parallelWriteWarning
-    ? `${sideThreadId}:${mainRuntime?.activeTurnId}:${sideRuntime?.activeTurnId}`
-    : null;
+  const parallelWriteEventId = parallelWriteWarning && sideChat ? sideChat.threadId : null;
 
   useEffect(() => {
     if (!allSessionsQuery.isSuccess) return;
@@ -327,10 +325,10 @@ export function App() {
         }} /> : selectedThreadId && selectedProject ? <SessionPane key={selectedThreadId} sessions={allSessions} threadId={selectedThreadId} project={selectedProject} projects={projects} models={sessionBackend(selectedThreadId) !== "codex" ? bootstrapData.backends?.find((backend) => backend.id === sessionBackend(selectedThreadId))?.models ?? [] : bootstrapData.models} linkedSideChatActive={sideRuntime?.state === "running" || sideRuntime?.state === "waitingForInput"} fullAccessNoticeSeen={fullAccessNoticeSeen} onAcknowledgeFullAccess={acknowledgeFullAccess} onComposerReady={bindMainComposer} onOpenThread={(id) => navigate(`/sessions/${id}`)} onChangeBackend={(backend) => createSession(selectedProject.id, backend, undefined, selectedThreadId)} onOpenSideChat={() => setMobilePane("side")} onArchived={(id) => void handleArchived(id)} /> : <div className="no-selection"><div className="no-selection-mark" aria-hidden="true"><TerminalWindow size={28} weight="duotone" /></div><div className="no-selection-copy"><h2>{allSessionsQuery.isLoading ? "正在加载 Session" : "开始新的 Session"}</h2><p>{allSessionsQuery.isLoading ? "正在读取最近的工作。" : "当前 Project 还没有可打开的 Session。"}</p></div>{!allSessionsQuery.isLoading && <button className="button primary" onClick={() => requestNewSession()}>新建 Session</button>}</div>}</div>
         {sideThreadId && selectedProject && <><div className="resizable-divider" role="separator" aria-orientation="vertical" aria-label={teamMember ? "调整工作详情宽度" : "调整 Side Chat 宽度"} onPointerDown={(event) => { event.preventDefault(); const handle = event.currentTarget; handle.setPointerCapture(event.pointerId); document.body.classList.add("side-chat-resizing"); const startX = event.clientX; const startWidth = preferences?.sideChatWidth ?? 42; const workspaceWidth = workspaceRef.current?.getBoundingClientRect().width ?? window.innerWidth; const move = (moveEvent: PointerEvent) => { const next = resizedSideChatWidth(startWidth, startX - moveEvent.clientX, workspaceWidth); workspaceRef.current?.style.setProperty("--live-side-width", `${next}%`); }; const finish = (finishEvent: PointerEvent) => { document.body.classList.remove("side-chat-resizing"); if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId); const next = resizedSideChatWidth(startWidth, startX - finishEvent.clientX, workspaceWidth); workspaceRef.current?.style.removeProperty("--live-side-width"); updatePreferences.mutate({ sideChatWidth: next }); window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", finish); window.removeEventListener("pointercancel", finish); }; window.addEventListener("pointermove", move); window.addEventListener("pointerup", finish); window.addEventListener("pointercancel", finish); }} /><div id="side-chat-pane" className={`side-pane ${mobilePane === "side" ? "mobile-active" : ""}`}><SessionPane key={sideThreadId} threadId={sideThreadId} project={selectedProject} projects={projects} models={sessionBackend(sideThreadId) !== "codex" ? bootstrapData.backends?.find((backend) => backend.id === sessionBackend(sideThreadId))?.models ?? [] : bootstrapData.models} sideChat teamDetail={!!teamMember} fullAccessNoticeSeen={fullAccessNoticeSeen} onAcknowledgeFullAccess={acknowledgeFullAccess} onOpenThread={(id) => navigate(`/sessions/${id}`)} onOpenSideChat={() => undefined} onCloseSideChat={() => void closeSide()} /></div></>}
       </div>
-      <Toast eventId={parallelWriteEventId}>
+      {parallelWriteEventId && <Toast key={parallelWriteEventId} onceKey={`parallel-write:${parallelWriteEventId}`}>
         <WarningCircle size={16} weight="fill" aria-hidden="true" />
         <span>主 Session 和 Side Chat 可能同时修改同一工作区</span>
-      </Toast>
+      </Toast>}
       <div className="workspace-connection-notice" role="status">{connectionNotice && <><WifiSlash size={14} aria-hidden="true" />{connectionNotice}</>}</div>
     </main>{teamProjectId && <TeamDialog projects={projects} initialProject={teamProjectId} onClose={() => setTeamProjectId(undefined)} onCreated={summary => {
       upsertCachedSessionSummary(client, summary);
