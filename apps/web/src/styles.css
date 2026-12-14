@@ -474,11 +474,12 @@ code, pre { font-family: var(--mono); }
 .message-file-list strong { overflow: hidden; color: var(--text); font-size: 10px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .message-file-list small { overflow: hidden; color: var(--text-faint); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .optimistic-message-block { padding-top: 0; }
-.pending-user-message > div { display: grid; gap: 6px; border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line)); background: color-mix(in srgb, var(--surface-hover) 88%, var(--accent) 12%); }
+.pending-user-message > div { display: grid; min-width: 0; gap: 6px; border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line)); background: color-mix(in srgb, var(--surface-hover) 88%, var(--accent) 12%); }
+.pending-user-message:not([data-state="failed"]) > .message-with-attachments { min-width: min(220px, calc(100% - 96px)); }
 .pending-user-message[data-state="uncertain"] > div { border-color: color-mix(in srgb, var(--warning) 35%, var(--line)); background: color-mix(in srgb, var(--surface-hover) 91%, var(--warning) 9%); }
-.pending-user-status { display: inline-flex; align-items: center; justify-self: end; gap: 4px; color: var(--text-faint); font-size: 10px; line-height: 1; }
+.pending-user-status { display: inline-flex; flex: none; align-items: center; height: 28px; gap: 4px; color: var(--text-faint); font-size: 10px; line-height: 1; }
 .pending-user-message[data-state="uncertain"] .pending-user-status { color: var(--warning); }
-.pending-user-message[data-state="failed"] > div { min-width: 0; border-color: transparent; background: var(--surface-hover); }
+.pending-user-message[data-state="failed"] > div { border-color: transparent; background: var(--surface-hover); }
 .pending-user-message.has-copy[data-state="failed"] > div { max-width: min(650px, calc(100% - 68px)); }
 .user-message-retry { color: var(--danger); }
 .user-message-retry:hover, .user-message-retry:focus-visible { background: color-mix(in srgb, var(--danger) 12%, transparent); }
