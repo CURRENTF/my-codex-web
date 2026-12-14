@@ -1300,3 +1300,31 @@ code, pre { font-family: var(--mono); }
 .session-backend-label { flex-shrink: 0; margin-left: 2px; padding: 1px 6px; border-radius: 999px; background: var(--surface-hover); color: var(--text-soft); font-size: 10px; font-weight: 600; line-height: 16px; }
 @media (max-width: 420px) { .backend-choice { gap: 8px; padding: 12px; } .backend-choice-state { display: none; } .backend-dialog-actions .button { padding-inline: 10px; } }
 @media (prefers-reduced-motion: reduce) { .backend-choice { transition: none; } }
+
+/* Team conversations share the Session / Side Chat split and compact tabs. */
+.sidebar-top .team-create { flex: none; align-self: center; }
+.team-row-icon { flex: none; color: var(--text-soft); }
+.team-dialog { display: grid; gap: 14px; }
+.team-dialog .field-label { display: grid; gap: 6px; }
+.team-dialog select { border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); padding: 8px; }
+.team-dialog legend { color: var(--text-soft); font-size: 12px; margin-bottom: 6px; }
+.team-options { display: flex; gap: 6px; }
+.team-options button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; height: 36px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.team-options button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); border-color: currentColor; }
+.team-history { grid-area: timeline; min-height: 0; overflow: auto; padding: 22px max(4%, (100% - 800px) / 2) 0; }
+.team-history .user-message > div { white-space: pre-wrap; overflow-wrap: anywhere; }
+.team-empty { display: grid; height: 100%; place-content: center; justify-items: center; gap: 12px; color: var(--text-soft); font-size: 15px; }
+.team-message { margin-bottom: 20px; }
+.team-message > button { display: flex; align-items: center; gap: 8px; color: var(--text-faint); font-size: 11px; }
+.team-message > button strong { color: var(--text); font-size: 13px; }
+.team-message > button:hover strong, .team-message > button span { color: var(--accent); }
+.team-message .agent-message { margin-top: 4px; }
+.team-notice { color: var(--warning); text-align: center; font-size: 12px; margin: 12px 0; }
+.team-activity { margin: 0 0 7px; }
+.team-progress { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; color: var(--text-soft); font-size: 12px; text-align: left; }
+.team-progress strong { min-width: 46px; font-weight: 550; color: var(--text); }
+.team-progress span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.team-progress:hover, .team-mention:hover { background: var(--surface-hover); color: var(--text); }
+.team-progress[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
+.team-pane .composer textarea { overflow-y: auto; field-sizing: content; }
+.team-mention { color: var(--text-soft); font-size: 12px; border-radius: 6px; padding: 4px 6px; }

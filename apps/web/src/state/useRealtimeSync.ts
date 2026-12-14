@@ -6,7 +6,7 @@ import { appUrl } from "../lib/app-base";
 import { bootstrap, type SessionPayload } from "../lib/api";
 import { applySessionEvent } from "../features/session/live-session";
 import { connectLiveEvents } from "../features/session/snapshot-refresh";
-import { applyCachedSessionSummaryEvent } from "../features/session/session-summary-cache";
+import { applyCachedSessionSummaryEvent, removeCachedSessionSummary, upsertCachedSessionSummary } from "../features/session/session-summary-cache";
 import { browserNotificationControlState, currentBrowserNotificationPermission, persistTurnCompletionNotificationsEnabled, readTurnCompletionNotificationsEnabled, requestBrowserNotificationPermission, shouldNotifyTurnCompletion, showTurnCompletionNotification, type BrowserNotificationPermission } from "../lib/browser-notifications";
 import { playCompletionNotificationSound, preloadCompletionNotificationSound, unlockCompletionNotificationSound } from "../lib/notification-sound";
 import { useAppStore } from "./store";
@@ -61,6 +61,14 @@ export function useRealtimeSync({
       if (event.type === "account.rateLimits.updated" || event.type === "backend.connection.changed" || eventConnectionState === "connected") {
         void client.invalidateQueries({ queryKey: ["account-rate-limits"] });
       }
+      if (event.type === "team.updated") {
+        const { summary } = event.payload;
+        for (const member of summary.members ?? []) {
+          if (notificationContext.current.sessions.some(s => s.threadId === member.threadId)) removeCachedSessionSummary(client, member.threadId);
+        }
+        upsertCachedSessionSummary(client, summary);
+        void client.invalidateQueries({ queryKey: ["team", summary.threadId] });
+      }
       if (event.type === "session.summary.updated" && event.threadId) {
         const summaryPayload: Partial<SessionSummaryUiEventPayload> = typeof event.payload === "object" && event.payload !== null
           ? event.payload
@@ -87,11 +95,12 @@ export function useRealtimeSync({
         const turn = event.payload.turn;
         const context = notificationContext.current;
         if (turn) {
+          const team = context.sessions.find(session => session.members?.some(m => m.threadId === event.threadId));
           const input = {
-            threadId: event.threadId,
+            threadId: team?.threadId ?? event.threadId,
             turnId: turn.id,
             status: turn.status,
-            sessionTitle: context.sessions.find((session) => session.threadId === event.threadId)?.title ?? "Codex Session",
+            sessionTitle: team?.title ?? context.sessions.find((session) => session.threadId === event.threadId)?.title ?? "Codex Session",
             activeThreadId: context.activeThreadId,
             documentVisible: document.visibilityState === "visible",
           };
@@ -122,6 +131,7 @@ export function useRealtimeSync({
         await Promise.all([
           client.invalidateQueries({ queryKey: ["sessions"] }),
           client.invalidateQueries({ queryKey: ["session"] }),
+          client.invalidateQueries({ queryKey: ["team"] }),
         ]);
       },
       markConnected: () => useAppStore.setState({ connectionState: "connected" }),

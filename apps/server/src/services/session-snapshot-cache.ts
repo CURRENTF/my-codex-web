@@ -45,12 +45,14 @@ export class SessionSnapshotCache {
 
   async listSessions(options: { projectId?: string; search?: string; sortDirection?: "asc" | "desc" } = {}): Promise<SessionSummary[]> {
     const mappings = this.repositories.listProjectSessions(options.projectId);
-    if (!mappings.length) return [];
+    const teams = (this.repositories.listTeams?.() ?? []).filter(team => !options.projectId || team.projectId === options.projectId);
+    const members = new Set(teams.flatMap(team => team.members?.map(m => m.threadId) ?? []));
     for (const mapping of mappings) this.restoreSession(mapping.thread_id);
     void this.ensureGoalPresence(mappings.map((mapping) => mapping.thread_id));
     await this.ensureForkSnapshots(mappings);
     const mapped = new Map(mappings.map((item) => [item.thread_id, item]));
-    const summaries = mappings.map((mapping) => this.sessionSummary(mapping, mapped));
+    const summaries = mappings.filter(m => !members.has(m.thread_id)).map((mapping) => this.sessionSummary(mapping, mapped));
+    summaries.push(...teams);
     return summaries
       .filter((summary) => sessionSummaryMatchesSearch(summary, options.search))
       .sort((left, right) => Number(right.pinned) - Number(left.pinned)

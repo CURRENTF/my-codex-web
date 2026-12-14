@@ -4,18 +4,36 @@ import { z } from "zod";
 import type { Repositories } from "../persistence/database.js";
 import type { PromptScheduler } from "../services/prompt-scheduler.js";
 import type { ThreadRuntimeRegistry } from "../services/runtime-registry.js";
+import type { TeamService } from "../services/team-service.js";
 import type { SessionService } from "../services/session-service.js";
 import { sessionSyncResponse } from "../services/session-sync.js";
 import type { RunMutationOnce } from "./context.js";
 import { attachmentIdsSchema, idSchema, requestIdSchema, reviewTargetSchema, settingsSchema, skillNamesSchema } from "./schemas.js";
 
-export function registerSessionRoutes(app: FastifyInstance, { sessions, repositories, runtimes, promptScheduler, once }: {
+export function registerSessionRoutes(app: FastifyInstance, { sessions, repositories, runtimes, promptScheduler, once, teams }: {
+  teams: TeamService;
   sessions: SessionService;
   repositories: Repositories;
   runtimes: ThreadRuntimeRegistry;
   promptScheduler: PromptScheduler;
   once: RunMutationOnce;
 }): void {
+  app.post("/api/projects/:projectId/teams", async (request) => {
+    const projectId = idSchema.parse((request.params as { projectId: string }).projectId);
+    const body = z.object({
+      title: z.string().trim().min(1).max(200), clientRequestId: requestIdSchema,
+      members: z.array(settingsSchema.extend({ backend: z.enum(BACKEND_IDS) })).min(2).max(3)
+        .refine(members => new Set(members.map(m => m.backend)).size === members.length),
+    }).parse(request.body);
+    return once(request, body.clientRequestId, () => teams.create(projectId, body.title, body.members));
+  });
+  app.get("/api/teams/:id/messages", async request => repositories.teamHistory(idSchema.parse((request.params as { id: string }).id)));
+  app.post("/api/teams/:id/messages", async request => {
+    const id = idSchema.parse((request.params as { id: string }).id);
+    const body = z.object({ text: z.string().trim().min(1).max(100_000), clientRequestId: requestIdSchema }).parse(request.body);
+    await once(request, body.clientRequestId, () => teams.send(id, body.text, body.clientRequestId));
+    return { ok: true };
+  });
   app.get("/api/sessions", async (request) => {
     const query = z.object({ projectId: z.string().optional(), search: z.string().optional(), sortDirection: z.enum(["asc", "desc"]).optional() }).parse(request.query);
     const summaries = await sessions.listSessions(query);
@@ -54,7 +72,7 @@ export function registerSessionRoutes(app: FastifyInstance, { sessions, reposito
   app.patch("/api/sessions/:threadId/name", async (request) => {
     const threadId = idSchema.parse((request.params as { threadId: string }).threadId);
     const { name, clientRequestId } = z.object({ name: z.string().min(1).max(200), clientRequestId: requestIdSchema }).parse(request.body);
-    await once(request, clientRequestId, () => sessions.rename(threadId, name));
+    await once(request, clientRequestId, () => threadId.startsWith("team:") ? teams.update(threadId, { title: name }) : sessions.rename(threadId, name));
     return { ok: true, name };
   });
   app.patch("/api/sessions/:threadId/project", async (request) => {
@@ -65,11 +83,16 @@ export function registerSessionRoutes(app: FastifyInstance, { sessions, reposito
   app.patch("/api/sessions/:threadId/pin", async (request) => {
     const threadId = idSchema.parse((request.params as { threadId: string }).threadId);
     const { pinned, clientRequestId } = z.object({ pinned: z.boolean(), clientRequestId: requestIdSchema }).parse(request.body);
-    return once(request, clientRequestId, () => sessions.setPinned(threadId, pinned));
+    return once(request, clientRequestId, () => {
+      if (!threadId.startsWith("team:")) return sessions.setPinned(threadId, pinned);
+      teams.update(threadId, { pinned });
+      return { ok: true, pinned };
+    });
   });
   app.post("/api/sessions/:threadId/archive", async (request) => {
     const { clientRequestId } = z.object({ clientRequestId: requestIdSchema }).parse(request.body);
-    await once(request, clientRequestId, () => sessions.archive(idSchema.parse((request.params as { threadId: string }).threadId)));
+    const threadId = idSchema.parse((request.params as { threadId: string }).threadId);
+    await once(request, clientRequestId, () => threadId.startsWith("team:") ? teams.archive(threadId) : sessions.archive(threadId));
     return { ok: true };
   });
   app.post("/api/projects/:projectId/sessions", async (request) => {
@@ -92,13 +115,13 @@ export function registerSessionRoutes(app: FastifyInstance, { sessions, reposito
     const threadId = idSchema.parse((request.params as { threadId: string }).threadId);
     const body = settingsSchema.extend({ text: z.string().trim().max(100_000).default(""), skillNames: skillNamesSchema, attachmentIds: attachmentIdsSchema, clientRequestId: requestIdSchema, clientUserMessageId: requestIdSchema })
       .refine((value) => value.text.length > 0 || value.attachmentIds.length > 0, { message: "消息或附件至少需要一项" }).parse(request.body);
-    return once(request, body.clientRequestId, () => sessions.startTurn(threadId, body.text, body, body.clientRequestId));
+    return once(request, body.clientRequestId, () => sessions.startTurn(threadId, teams.memberInput(threadId, body.text), body, body.clientRequestId));
   });
   app.post("/api/sessions/:threadId/steer", async (request) => {
     const threadId = idSchema.parse((request.params as { threadId: string }).threadId);
     const body = z.object({ text: z.string().trim().max(100_000).default(""), skillNames: skillNamesSchema, attachmentIds: attachmentIdsSchema, expectedTurnId: idSchema, clientRequestId: requestIdSchema, clientUserMessageId: requestIdSchema })
       .refine((value) => value.text.length > 0 || value.attachmentIds.length > 0, { message: "消息或附件至少需要一项" }).parse(request.body);
-    return once(request, body.clientRequestId, () => sessions.steer(threadId, body.text, body.expectedTurnId, body.clientUserMessageId, body.clientRequestId, body.skillNames, body.attachmentIds));
+    return once(request, body.clientRequestId, () => sessions.steer(threadId, teams.memberInput(threadId, body.text), body.expectedTurnId, body.clientUserMessageId, body.clientRequestId, body.skillNames, body.attachmentIds));
   });
   app.post("/api/sessions/:threadId/compact", async (request) => {
     const threadId = idSchema.parse((request.params as { threadId: string }).threadId);
@@ -113,7 +136,8 @@ export function registerSessionRoutes(app: FastifyInstance, { sessions, reposito
   });
   app.post("/api/sessions/:threadId/interrupt", async (request) => {
     const { clientRequestId } = z.object({ clientRequestId: requestIdSchema }).parse(request.body);
-    await once(request, clientRequestId, () => sessions.interrupt(idSchema.parse((request.params as { threadId: string }).threadId)));
+    const threadId = idSchema.parse((request.params as { threadId: string }).threadId);
+    await once(request, clientRequestId, () => threadId.startsWith("team:") ? teams.stop(threadId) : sessions.interrupt(threadId));
     return { ok: true };
   });
   app.post("/api/sessions/:threadId/resolve-uncertain-turn", async (request) => {

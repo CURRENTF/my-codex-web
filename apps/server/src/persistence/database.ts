@@ -2,7 +2,7 @@ import type { CostLedger } from "../services/token-cost.js";
 import Database from "better-sqlite3";
 import { mkdirSync, statSync } from "node:fs";
 import path from "node:path";
-import type { AccessMode, Preferences, Project, PromptSchedule } from "@codex-web/shared-types";
+import type { AccessMode, Preferences, Project, PromptSchedule, SessionSummary, TeamMessage } from "@codex-web/shared-types";
 
 const DEFAULT_PREFERENCES: Preferences = {
   sidebarMode: "recent",
@@ -78,6 +78,33 @@ export class Repositories {
   }
 
   close(): void { this.db.close(); }
+
+  listTeams(): SessionSummary[] {
+    const rows = this.db.prepare("SELECT summary FROM teams").all() as { summary: string }[];
+    return rows.map(row => JSON.parse(row.summary));
+  }
+
+  saveTeam(team: SessionSummary): void {
+    this.db.prepare("INSERT INTO teams VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET summary = excluded.summary")
+      .run(team.threadId, team.projectId, JSON.stringify(team));
+  }
+
+  teamHistory(id: string): TeamMessage[] {
+    const rows = this.db.prepare("SELECT message FROM team_messages WHERE team_id = ? ORDER BY rowid").all(id) as { message: string }[];
+    return rows.map(row => JSON.parse(row.message));
+  }
+
+  appendTeamMessage(team: SessionSummary, message: TeamMessage): boolean {
+    return this.db.transaction(() => {
+      const result = this.db.prepare("INSERT OR IGNORE INTO team_messages VALUES (?, ?, ?)").run(team.threadId, message.id, JSON.stringify(message));
+      if (result.changes) this.saveTeam(team);
+      return !!result.changes;
+    })();
+  }
+
+  removeTeam(id: string): void {
+    this.db.prepare("DELETE FROM teams WHERE id = ?").run(id);
+  }
 
   getCostLedger(threadId: string): CostLedger | null {
     const row = this.db.prepare("SELECT ledger_json FROM session_cost_usage WHERE thread_id = ?").get(threadId) as { ledger_json: string } | undefined;
@@ -379,6 +406,13 @@ export class Repositories {
         added_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0,
         pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0, 1)),
         FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+      );
+      CREATE TABLE IF NOT EXISTS teams (
+        id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE, summary TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS team_messages (
+        team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+        id TEXT NOT NULL, message TEXT NOT NULL, PRIMARY KEY(team_id, id)
       );
       CREATE TABLE IF NOT EXISTS prompt_schedules (
         thread_id TEXT PRIMARY KEY REFERENCES project_sessions(thread_id) ON DELETE CASCADE,

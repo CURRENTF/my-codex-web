@@ -20,6 +20,7 @@ export interface SessionSummaryUiEventPayload {
 }
 
 export interface UiEventPayloads {
+  "team.updated": { summary: SessionSummary };
   "account.rateLimits.updated": Record<string, never>;
   "backend.connection.changed": { state: ConnectionState; backend: BackendId; available?: boolean };
   "connection.changed": { state: ConnectionState };

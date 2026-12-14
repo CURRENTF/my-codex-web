@@ -41,6 +41,7 @@ import { registerCodeViewRoutes } from "./routes/code-view.js";
 import { registerSystemRoutes } from "./routes/system.js";
 import { registerAttachmentRoutes } from "./routes/attachments.js";
 import { registerProjectRoutes } from "./routes/projects.js";
+import { TeamService } from "./services/team-service.js";
 import { registerSessionRoutes } from "./routes/sessions.js";
 import { registerSideChatRoutes } from "./routes/side-chats.js";
 
@@ -274,7 +275,8 @@ export async function createServer() {
   registerSystemRoutes(app, { selfUpdater, serviceRestart, activeUpdateBlockers, machineMetrics, adapter, once });
   registerAttachmentRoutes(app, { attachments });
   registerProjectRoutes(app, { repositories, sessions, indexer, once });
-  registerSessionRoutes(app, { sessions, repositories, runtimes, promptScheduler, once });
+  const teams = new TeamService(repositories, sessions, runtimes, events);
+  registerSessionRoutes(app, { sessions, repositories, runtimes, promptScheduler, once, teams });
   registerSideChatRoutes(app, { sessions, once });
 
   const webDist = path.join(config.projectRoot, "apps/web/dist");

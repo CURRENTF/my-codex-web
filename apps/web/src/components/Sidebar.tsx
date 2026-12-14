@@ -4,7 +4,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { useComposerPreferences } from "../features/composer/composer-preferences";
 import { useAppearancePreferences } from "../lib/appearance-preferences";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alarm, Archive, ArrowClockwise, Bell, BellSlash, CaretDown, CaretRight, ClockCounterClockwise, DotsThree, DotsThreeCircle, Folder, FolderOpen, Gear, GitFork, MagnifyingGlass, PencilSimple, Plus, PushPin, Target, WarningCircle, X } from "@phosphor-icons/react";
+import { Alarm, Archive, ArrowClockwise, Bell, BellSlash, CaretDown, CaretRight, ClockCounterClockwise, DotsThree, DotsThreeCircle, Folder, FolderOpen, Gear, GitFork, MagnifyingGlass, PencilSimple, Plus, PushPin, Target, UsersThree, WarningCircle, X } from "@phosphor-icons/react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ModelOption, Preferences, Project, RuntimeState, SessionSummary } from "@codex-web/shared-types";
@@ -54,7 +54,9 @@ function SessionRow({ session, active, compact, projectName, detailProjectName, 
   const connectionState = useAppStore((state) => state.connectionState);
   const codexConnectionState = useAppStore((state) => state.codexConnectionState);
   const connectionUnavailable = connectionState !== "connected" || (sessionBackend(session.threadId) === "codex" && codexConnectionState !== "connected");
-  const runtimeState = liveRuntime?.state ?? session.runtimeState;
+  const teamState = useAppStore(state => session.members && (["waitingForInput", "running", "failed", "justFinished"] as const)
+    .find(status => session.members!.some(m => state.runtimes[m.threadId]?.state === status)));
+  const runtimeState = teamState ?? liveRuntime?.state ?? session.runtimeState;
   const displayedState = connectionUnavailable ? undefined : runtimeState;
   const statusLabel = displayedState ? statusText(displayedState) : undefined;
   const statusDetails = [statusLabel, session.scheduledPollingEnabled && "定时轮询已启用", "更多操作"].filter(Boolean);
@@ -93,7 +95,7 @@ function SessionRow({ session, active, compact, projectName, detailProjectName, 
   const details: TooltipDetailRow[] = [
     ...(statusLabel ? [{ label: "状态", value: statusLabel }] : []),
     { label: "项目", value: detailProjectName ?? "Other" },
-    { label: "后端", value: BACKEND_LABELS[sessionBackend(session.threadId)] },
+    { label: "后端", value: session.members?.map(m => BACKEND_LABELS[m.backend]).join("、") ?? BACKEND_LABELS[sessionBackend(session.threadId)] },
     { label: "更新", value: relativeTime(session.updatedAt, now), detail: new Date(session.updatedAt).toLocaleString() },
     ...(flags ? [{ label: "标记", value: flags }] : []),
     ...(forkDescription ? [{ label: "来源", value: forkDescription }] : []),
@@ -103,7 +105,7 @@ function SessionRow({ session, active, compact, projectName, detailProjectName, 
       <div className="session-row-content">
         <div className="session-row-line">
           <button className="session-row" aria-current={active ? "page" : undefined} data-tooltip={compact ? session.title : undefined} data-tooltip-details={compact ? JSON.stringify(details) : undefined} onClick={open}>
-            <span className="session-copy"><span className="session-title">{session.title}</span>{!compact && <span className="session-meta">{sessionBackend(session.threadId) !== "codex" && <>{BACKEND_LABELS[sessionBackend(session.threadId)]}<span aria-hidden>·</span></>}{projectName && <>{projectName}<span aria-hidden>·</span></>}{relativeTime(session.updatedAt, now)}</span>}</span>
+            {session.members && <UsersThree size={16} className="team-row-icon" />}<span className="session-copy"><span className="session-title">{session.title}</span>{!compact && <span className="session-meta">{sessionBackend(session.threadId) !== "codex" && <>{BACKEND_LABELS[sessionBackend(session.threadId)]}<span aria-hidden>·</span></>}{projectName && <>{projectName}<span aria-hidden>·</span></>}{relativeTime(session.updatedAt, now)}</span>}</span>
             <span className="session-signals">{session.pinned && <PushPin className="session-pinned-icon" size={13} weight="fill" aria-label="已置顶" />}{session.hasGoal && <Target size={13} weight="bold" />}{!compact && session.parentThreadId && <GitFork size={13} weight="bold" />}</span>
           </button>
           {compact && forkLink}
@@ -129,7 +131,7 @@ export interface SidebarProps {
   projects: Project[]; sessions: SessionSummary[]; activeThreadId: string | null; preferences: Preferences; notificationState: BrowserNotificationControlState;
   search: string; onSearch(value: string): void; onMode(mode: Preferences["sidebarMode"]): void;
   onSort(direction: Preferences["sortDirection"]): void; onToggleNotifications(): void; onReorder(projectId: string, targetProjectId: string): void;
-  onOpen(threadId: string): void; onNew(projectId?: string): void; onAddProject(): void;
+  onOpen(threadId: string): void; onNew(projectId?: string): void; onNewTeam(projectId?: string): void; onAddProject(): void;
   onRescan(projectId: string): void; onRenameProject(project: Project): void; onRemoveProject(project: Project): void;
   onPin(threadId: string, pinned: boolean): Promise<void>; onArchive(threadId: string): Promise<void>;
 }
@@ -193,6 +195,7 @@ export function Sidebar(props: SidebarProps) {
   return <aside className="sidebar">
     <div className="sidebar-top">
       <button className="new-session-button" aria-label="新建 Session" onClick={() => props.onNew()}><Plus size={17} weight="bold" />新建</button>
+      <button className="icon-button team-create" aria-label="新建群聊" data-tooltip="新建群聊" onClick={() => props.onNewTeam()}><UsersThree size={20} /></button>
       <AccountQuota activeThreadId={props.activeThreadId} />
       <Popover.Root><Popover.Trigger asChild><button className="icon-button" aria-label="设置" data-tooltip="设置"><Gear size={19} /></button></Popover.Trigger>
         <Popover.Portal><Popover.Content className="app-settings menu-content" sideOffset={8} align="start" collisionPadding={12} aria-label="设置">
@@ -255,6 +258,7 @@ export function Sidebar(props: SidebarProps) {
               <button className="project-add" disabled={!project.available} onClick={() => props.onNew(project.id)} aria-label={`在 ${project.name} 新建 Session`}><Plus size={15} /></button>
               <DropdownMenu.Root><DropdownMenu.Trigger asChild><button className="project-more" aria-label={`${project.name} 更多操作`}><DotsThree size={16} weight="bold" /></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content className="menu-content" sideOffset={5} align="end">
                 <DropdownMenu.Item className="menu-item" disabled={!project.available} onSelect={() => props.onNew(project.id)}>新建 Session</DropdownMenu.Item>
+                <DropdownMenu.Item className="menu-item" disabled={!project.available} onSelect={() => props.onNewTeam(project.id)}>新建群聊</DropdownMenu.Item>
                 <DropdownMenu.Item className="menu-item" onSelect={() => props.onRescan(project.id)}>重新扫描</DropdownMenu.Item>
                 <DropdownMenu.Item asChild disabled={!project.available}><a className="menu-item" href={codeViewUrl(project.canonicalPath)} target="_blank" rel="noreferrer" data-tooltip="在 Code View 中打开">code</a></DropdownMenu.Item>
                 <DropdownMenu.Item className="menu-item" onSelect={() => props.onRenameProject(project)}>修改显示名称</DropdownMenu.Item>

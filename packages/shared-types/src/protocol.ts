@@ -41,7 +41,18 @@ export interface Project {
   available: boolean;
 }
 
+export interface TeamMember { backend: BackendId; threadId: string }
+export interface TeamMessage {
+  id: string;
+  sender: BackendId | "user" | "system";
+  text: string;
+  createdAt: number;
+  target?: BackendId;
+  progress?: boolean;
+}
+
 export interface SessionSummary {
+  members?: TeamMember[];
   backend?: BackendId;
   threadId: string;
   projectId: string;

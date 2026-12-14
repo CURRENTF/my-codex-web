@@ -19,6 +19,7 @@ function autoTitleContext(turn: SnapshotTurn, fallbackPreview: string): { userRe
   const userRequest = userMessage?.type === "userMessage"
     ? userMessage.content.flatMap((part) => typeof part.text === "string" ? [part.text] : []).join("\n").trim()
     : "";
+  if (userRequest.startsWith("[Team] 你是 ")) return null;
   const agentMessages = turn.items.flatMap((item) => item.type === "agentMessage" && item.text.trim() ? [item] : []);
   const assistantMessage = [...agentMessages].reverse().find((item) => item.phase === "final_answer") ?? agentMessages.at(-1);
   const normalizedUserRequest = truncateTitleContext(userRequest || fallbackPreview);

@@ -79,6 +79,8 @@ export class SessionService extends EventEmitter {
     return this.snapshots.listSessions(options);
   }
 
+  cachedThread(threadId: string) { return this.sessionSnapshots.get(threadId); }
+
   readSession(threadId: string) {
     return this.sessionLocks.withKey(threadId, () => this.readSessionUnlocked(threadId));
   }
