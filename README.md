@@ -126,6 +126,10 @@ agy 仅支持 Full Access。Web 启动 `agy acp --dangerously-skip-permissions` 
 
 可选真实 CLI 冒烟测试（会使用已登录 agy 的模型额度，仅操作临时测试目录）：`RUN_AGY_INTEGRATION=1 npx vitest run tests/integration/agy-native.test.ts`。普通 `npm test` 使用隔离的 CLI 协议 fixture，不依赖 agy 安装、凭据或网络。
 
+## 保存 Side Chat 记录
+
+关闭临时侧聊前，点击 Side Chat 右上角的下载图标。选择「下载 JSON」可保存各轮消息、工具记录和附件引用，分享前请检查命令输出和路径等敏感信息。选择「打印 / 另存为 PDF」可在系统打印窗口保存排版后的对话正文。两种方式都只导出点击时已有的侧聊内容，不包含主会话、草稿或排队中的消息。导出文件不支持恢复为可续聊的 Session。
+
 ## Team 群聊
 
 点击侧栏「新建」旁的群组图标，选择项目和至少两个后端。每位成员拥有独立的持久会话，默认使用各自的新会话设置。所有成员共用项目目录，agy 和 pi 具有 Full Access，建议明确谁负责修改文件。点击群聊下方的工作进度即可展开该成员的「工作详情」，收起详情后任务继续运行。

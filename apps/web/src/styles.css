@@ -1328,3 +1328,28 @@ code, pre { font-family: var(--mono); }
 .team-progress[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
 .team-pane .composer textarea { overflow-y: auto; field-sizing: content; }
 .team-mention { color: var(--text-soft); font-size: 12px; border-radius: 6px; padding: 4px 6px; }
+
+.side-chat-print { display: none; }
+@media print {
+  html:has(.side-chat-print), body:has(> .side-chat-print) { height: auto; overflow: visible; background: white; color-scheme: light; }
+  body:has(> .side-chat-print) > :not(.side-chat-print) { display: none !important; }
+  .side-chat-print {
+    --text: #17202d; --text-soft: #536175; --text-faint: #67768c; --line: #d7dee7;
+    --surface: white; --surface-strong: white; --surface-hover: #f3f6fa; --accent: #2160af;
+    display: block; color: var(--text); font-size: 10.5pt; line-height: 1.65; overflow-wrap: anywhere;
+  }
+  .side-chat-print > header { display: flex; align-items: baseline; justify-content: space-between; gap: 12pt; border-bottom: 1pt solid var(--line); padding-bottom: 8pt; break-after: avoid; }
+  .side-chat-print > header h1 { font-size: 15pt; font-weight: 650; }
+  .side-chat-print time, .side-chat-print .print-status { color: var(--text-soft); font-size: 9pt; white-space: nowrap; }
+  .side-chat-print section > h2 { margin: 14pt 0 4pt; font-weight: 650; color: var(--accent); }
+  .side-chat-print :is(h1, h2, h3, h4) { break-after: avoid; }
+  .side-chat-print .agent-message { display: block; margin: 0; }
+  .side-chat-print :is(button, .mermaid-source, .agent-inline-link > svg) { display: none; }
+  .side-chat-print :is(pre, pre code, .agent-inline-link) { display: block; min-width: 0; white-space: pre-wrap; overflow: visible; overflow-wrap: anywhere; }
+  .side-chat-print .agent-inline-link { display: inline; }
+  .side-chat-print .markdown-table-scroll { width: 100%; overflow: visible; }
+  .side-chat-print table { width: 100%; table-layout: fixed; }
+  .side-chat-print :is(th, td) { padding: 4pt; overflow-wrap: anywhere; }
+  .side-chat-print tr { break-inside: avoid; }
+  .side-chat-print img { max-height: 65vh; max-width: 100%; object-fit: contain; }
+}
