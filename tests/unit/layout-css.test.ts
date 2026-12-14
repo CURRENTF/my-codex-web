@@ -36,7 +36,7 @@ describe("viewport layout CSS", () => {
     expect(rule(".composer textarea")).toContain("overflow-x: hidden");
     expect(rule(".session-notices")).toContain("display: grid");
     expect(rule(".full-access-notice")).not.toContain("grid-area");
-    expect(rule(".parallel-write-warning")).not.toContain("grid-area");
+    expect(rule(".session-sync-warning")).not.toContain("grid-area");
   });
 
   it("reveals bounded Session shortcuts only in the mobile Sidebar", () => {

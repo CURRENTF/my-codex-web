@@ -599,9 +599,11 @@ test("adapts the workspace controls and navigation to the available width", asyn
     ]);
   }, sessionUrl.split("/sessions/")[1]!);
   expect(parallelStarts).toEqual([200, 200]);
+  const warning = page.getByRole("status").filter({ hasText: "主 Session 和 Side Chat 可能同时修改同一工作区" });
+  await expect(warning).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(".main-pane .user-message").filter({ hasText: "MAIN_PARALLEL_DONE" })).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(".side-pane .user-message").filter({ hasText: "SIDE_PARALLEL_DONE" })).toBeVisible({ timeout: 30_000 });
-  await expect(page.locator(".side-pane .parallel-write-warning")).toContainText("主 Session 和 Side Chat 可能同时修改同一工作区", { timeout: 30_000 });
+  await expect(warning).toBeHidden({ timeout: 6_000 });
   await expect(page.locator(".main-pane .agent-message").filter({ hasText: "MAIN_PARALLEL_DONE" })).toBeVisible({ timeout: 90_000 });
   await expect(page.locator(".side-pane .agent-message").filter({ hasText: "SIDE_PARALLEL_DONE" })).toBeVisible({ timeout: 90_000 });
 

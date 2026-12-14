@@ -41,9 +41,9 @@ type PendingFork = Omit<ForkRequest, "inheritGoal"> & {
   settle(completed: boolean): void;
 };
 
-export function SessionPane({ threadId, project, projects, models, sessions = [], sideChat = false, parallelWriteWarning = false, linkedSideChatActive = false, fullAccessNoticeSeen = true, onAcknowledgeFullAccess, onComposerReady, onOpenThread, onChangeBackend, onOpenSideChat, onCloseSideChat, onArchived }: {
+export function SessionPane({ threadId, project, projects, models, sessions = [], sideChat = false, linkedSideChatActive = false, fullAccessNoticeSeen = true, onAcknowledgeFullAccess, onComposerReady, onOpenThread, onChangeBackend, onOpenSideChat, onCloseSideChat, onArchived }: {
   threadId: string; project: Project; projects: Project[]; models: ModelOption[]; sessions?: SessionSummary[]; sideChat?: boolean;
-  parallelWriteWarning?: boolean; linkedSideChatActive?: boolean; fullAccessNoticeSeen?: boolean; onAcknowledgeFullAccess?(): void;
+  linkedSideChatActive?: boolean; fullAccessNoticeSeen?: boolean; onAcknowledgeFullAccess?(): void;
   onComposerReady?(element: HTMLTextAreaElement | null): void;
   onChangeBackend?(backend: BackendId): Promise<void>;
   onOpenThread(threadId: string): void; onOpenSideChat(threadId: string): void; onCloseSideChat?(): void; onArchived?(threadId: string): void;
@@ -173,14 +173,13 @@ export function SessionPane({ threadId, project, projects, models, sessions = []
     </header>
     <PendingBanner threadId={threadId} />
     <div className="session-notices">
-      {query.isError && <div className="parallel-write-warning" role="status"><WarningCircle size={15} weight="fill" /><span>显示已缓存的历史，同步失败：{query.error.message}</span><button className="button secondary" onClick={() => void query.refetch()}>重试</button></div>}
+      {query.isError && <div className="session-sync-warning" role="status"><WarningCircle size={15} weight="fill" /><span>显示已缓存的历史，同步失败：{query.error.message}</span><button className="button secondary" onClick={() => void query.refetch()}>重试</button></div>}
       {/* Turn errors live in Timeline; reserve top notices for operation failures. */}
       {!project.available && <div className="session-action-error" role="alert"><WarningCircle size={15} weight="fill" /><span>Project 目录不可用。恢复目录后重新扫描即可继续。</span></div>}
       <div ref={setErrorTarget} className="session-operation-errors" />
       {!pendingFork && fork.isError && <div className="session-action-error" role="alert"><WarningCircle size={15} weight="fill" /><span>Fork 创建失败：{fork.error.message}</span><button onClick={() => fork.reset()} aria-label="关闭 Fork 创建错误"><X size={14} /></button></div>}
       {!sideChat && side.isError && <div className="session-action-error" role="alert"><WarningCircle size={15} weight="fill" /><span>Side Chat 创建失败：{side.error.message}</span><button onClick={() => side.reset()} aria-label="关闭 Side Chat 创建错误"><X size={14} /></button></div>}
       {backend !== "agy" && shouldShowFullAccessNotice(payload.settings.accessMode, composerAccessMode, fullAccessNoticeSeen) && <div className="full-access-notice"><ShieldWarning size={16} weight="fill" /><span><strong>此 Project 已启用 Full Access</strong>{BACKEND_LABELS[backend]} 可以修改工作区外的文件并执行不经逐次审批的命令。</span><button onClick={onAcknowledgeFullAccess}>知道了</button></div>}
-      {parallelWriteWarning && <div className="parallel-write-warning"><WarningCircle size={15} weight="fill" /><span>主 Session 和 Side Chat 可能同时修改同一工作区</span></div>}
     </div>
     <div className="timeline-area"><Timeline key={threadId} threadId={threadId} onRetry={retryBlocked ? undefined : (message) => retryRef.current?.(message)} sessions={sideChat ? undefined : sessions} onOpenThread={onOpenThread} turns={turns} canFork={!sideChat && supportsFork && branchActionsAvailable} emptyActions={!sideChat && !payload.goal && onChangeBackend && <div className="empty-session-backends">
       <div className="backend-segmented" role="group" aria-label="对话后端" aria-busy={changeBackend.isPending}>
