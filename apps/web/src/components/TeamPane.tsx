@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { ArrowUp, CaretRight, Gear, Stop, UsersThree } from "@phosphor-icons/react";
+import * as Tooltip from "@radix-ui/react-tooltip";
+import { ArrowUp, CaretDown, CaretRight, ChatCircleText, ChatSlash, Stop, UserCircle, UsersThree } from "@phosphor-icons/react";
 import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BACKEND_LABELS, isTeamSilence, mergeStreamingText, teamMemberName, teamMention, type Project,
@@ -12,16 +13,68 @@ import { fetchMergedSession, teamHistoryQuery } from "../features/session/sessio
 import { api, newClientRequestId } from "../lib/api";
 import { useAppStore } from "../state/store";
 import { AgentMessage } from "./AgentMessage";
+import { TOOLTIP_DELAY_MS } from "./FastTooltips";
 import { StatusIcon, statusText } from "./StatusIcon";
+
+function useMemberSession(threadId: string) {
+  const client = useQueryClient();
+  return useQuery({ queryKey: ["session", threadId], queryFn: ({ signal }) => fetchMergedSession(client, threadId, signal) });
+}
+
+function MemberSettings({ member }: { member: TeamMember }) {
+  const query = useMemberSession(member.threadId);
+  if (query.data) return <MemberModelSettings member={member} settings={query.data.settings} />;
+  if (query.error) return <button className="button secondary" onClick={() => void query.refetch()}>加载失败，重试</button>;
+  return <span role="status">加载中…</span>;
+}
+
+function TeamMemberList({ members }: { members: TeamMember[] }) {
+  const [expanded, setExpanded] = useState<string>();
+  return <>
+    <div className="team-roster-self"><UserCircle size={18} />我</div>
+    {members.map((member, index) => {
+      const label = teamMemberName(member);
+      const open = expanded === member.threadId;
+      return <div key={member.threadId} className="team-roster-member" data-member-tone={memberTone(index)}>
+        <button className="team-roster-toggle" aria-expanded={open} aria-label={`${label} 成员设置`}
+          onClick={() => setExpanded(open ? undefined : member.threadId)}>
+          <TeamMemberMark index={index} /><strong data-tooltip={label}>{label}</strong>
+          {label !== BACKEND_LABELS[member.backend] && <small className="session-backend-label">{BACKEND_LABELS[member.backend]}</small>}
+          <CaretRight size={14} />
+        </button>
+        {open && <div className="team-roster-settings"><MemberSettings member={member} /></div>}
+      </div>;
+    })}
+  </>;
+}
+
+function MemberReplies({ label, replies }: { label: string; replies: TeamMessage[] }) {
+  const jump = (reply: TeamMessage) => document.getElementById(`team-message-${reply.id}`)?.scrollIntoView({ block: "start" });
+  const icon = <ChatCircleText size={17} weight="fill" />;
+  if (replies.length === 1) {
+    const reply = replies[0]!;
+    return <button className="team-reply" aria-label={`查看 ${label} 的回复`} onClick={() => jump(reply)}
+      data-tooltip={`${label} · 已回复\n${reply.text.slice(0, 140)}`}>{icon}</button>;
+  }
+  return <Popover.Root>
+    <Popover.Trigger asChild><button className="team-reply" aria-label={`查看 ${label} 的 ${replies.length} 条回复`}
+      data-tooltip={`${label} · ${replies.length} 条回复`}>{icon}{replies.length}</button></Popover.Trigger>
+    <Popover.Portal><Popover.Content className="popover-content team-replies" side="top" sideOffset={5} collisionPadding={10} aria-label={`${label} 的回复`}>
+      {replies.map((reply, i) => <Popover.Close asChild key={reply.id}>
+        <button onClick={() => jump(reply)}><strong>回复 {i + 1}</strong><span>{reply.text.slice(0, 140)}</span></button>
+      </Popover.Close>)}
+    </Popover.Content></Popover.Portal>
+  </Popover.Root>;
+}
 
 function MemberProgress({ member, index, selected, onOpen, replies }: {
   member: TeamMember; index: number; selected: boolean; onOpen(id: string): void; replies: TeamMessage[];
 }) {
-  const { threadId, backend } = member;
-  const client = useQueryClient();
-  const query = useQuery({ queryKey: ["session", threadId], queryFn: ({ signal }) => fetchMergedSession(client, threadId, signal) });
+  const { threadId } = member;
+  const query = useMemberSession(threadId);
   const live = useAppStore(s => s.runtimes[threadId]);
-  const state = live?.state ?? query.data?.runtime.state ?? "idle";
+  const runtime = live ?? query.data?.runtime;
+  const state = runtime?.state ?? "idle";
   const latest = query.data?.thread.turns.at(-1);
   const turn = latest?.id === member.forkTurnId ? undefined : latest;
   const last = turn?.items.at(-1);
@@ -33,35 +86,28 @@ function MemberProgress({ member, index, selected, onOpen, replies }: {
     : last?.type === "mcpToolCall" ? last.tool
     : last?.type === "reasoning" ? "思考中" : "";
   const label = teamMemberName(member);
-  const silent = !replies.length && turn?.status === "completed" && last?.type === "agentMessage" && isTeamSilence(last.text);
-  const status = query.error ? "加载失败" : state === "running" && action ? action
-    : silent && (state === "idle" || state === "justFinished") ? "静默"
-    : replies.length && (state === "idle" || state === "justFinished") ? "已回复"
-    : state === "idle" && turn?.status === "completed" ? "已完成" : statusText(state);
-  const settingsLabel = `${label} 模型设置`;
+  const settled = !query.error && (state === "idle" || state === "justFinished");
+  const replied = settled && replies.length > 0;
+  const completed = settled && turn?.status === "completed";
+  const silent = completed && !replied && last?.type === "agentMessage" && isTeamSilence(last.text);
+  const status = query.error ? "加载失败" : replied ? "已回复" : silent ? "静默" : completed ? "已完成" : statusText(state);
+  const preview = state === "running" || state === "waitingForInput" ? action : replied ? replies.at(-1)!.text : "";
   return <div className="team-member" data-member-tone={memberTone(index)}>
-    <button className="team-progress" aria-label={`查看 ${label} 工作进度`} aria-pressed={selected} onClick={() => onOpen(threadId)}>
-      <TeamMemberMark index={index} /><strong data-tooltip={label}>{label}</strong>
-      {label !== BACKEND_LABELS[backend] && <small className="session-backend-label">{BACKEND_LABELS[backend]}</small>}
-      {state !== "idle" && <StatusIcon state={state} size={14} />}
-      <span className="team-member-status">{status}</span>
-      {!!live?.backgroundTaskCount && <small>{live.backgroundTaskCount} 个后台任务</small>}
-      <CaretRight size={14} />
-    </button>
-    {!!replies.length && <div className="team-replies">{replies.map((reply, i) => (
-      <button key={reply.id} aria-label={`查看 ${label} 的第 ${i + 1} 条回复`} data-tooltip={reply.text.slice(0, 100)}
-        onClick={() => document.getElementById(`team-message-${reply.id}`)?.scrollIntoView({ block: "start" })}>
-        回复{replies.length > 1 && ` ${i + 1}`}
-      </button>
-    ))}</div>}
-    <Popover.Root>
-      <Popover.Trigger asChild><button className="icon-button team-gear" aria-label={settingsLabel} data-tooltip={settingsLabel}
-        disabled={!query.data}><Gear size={16} /></button></Popover.Trigger>
-      <Popover.Portal><Popover.Content className="popover-content team-model-popover" side="top" align="start"
-        sideOffset={6} collisionPadding={10} aria-label={settingsLabel}>
-        {query.data && <MemberModelSettings member={member} settings={query.data.settings} />}
-      </Popover.Content></Popover.Portal>
-    </Popover.Root>
+    <Tooltip.Root>
+      <Tooltip.Trigger asChild>
+        <button className="team-progress" aria-label={`查看 ${label} 工作进度，${status}`} aria-pressed={selected} onClick={() => onOpen(threadId)}>
+          <TeamMemberMark index={index} />
+          {!replied && (silent ? <ChatSlash size={16} /> :
+            <StatusIcon state={query.error ? "failed" : completed ? "justFinished" : state} label={status} size={16} />)}
+        </button>
+      </Tooltip.Trigger>
+      <Tooltip.Portal><Tooltip.Content className="fast-tooltip team-progress-preview" side="top" sideOffset={6} collisionPadding={8}>
+        <strong>{label} · {status}</strong>
+        {!!runtime?.backgroundTaskCount && <span> · {runtime.backgroundTaskCount} 个后台任务</span>}
+        {preview && <p>{preview.length > 240 ? `…${preview.slice(-240)}` : preview}</p>}
+      </Tooltip.Content></Tooltip.Portal>
+    </Tooltip.Root>
+    {!!replies.length && <MemberReplies label={label} replies={replies} />}
   </div>;
 }
 
@@ -111,7 +157,17 @@ export function TeamPane({ team, project, selectedId, onOpen }: {
   return <section className="session-pane team-pane">
     <header className="session-header"><div className="breadcrumb"><span className="breadcrumb-project">{project.name}</span>
       <span className="breadcrumb-separator">/</span><UsersThree size={17} /><strong>{team.title}</strong></div>
-      <span className="header-spacer" /><span className="header-status">{members.length + 1} 位成员</span></header>
+      <span className="header-spacer" />
+      <Popover.Root>
+        <Popover.Trigger asChild><button className="header-status team-members-trigger" data-tooltip="群成员设置">
+          {members.length + 1} 位成员<CaretDown size={14} />
+        </button></Popover.Trigger>
+        <Popover.Portal><Popover.Content className="popover-content team-roster" aria-label="群成员设置"
+          align="end" sideOffset={6} collisionPadding={10}>
+          <TeamMemberList members={members} />
+        </Popover.Content></Popover.Portal>
+      </Popover.Root>
+    </header>
     <div className="team-history" ref={scroll} onScroll={e => {
       const el = e.currentTarget;
       if (el.scrollTop === automaticTop.current) return;
@@ -139,8 +195,10 @@ export function TeamPane({ team, project, selectedId, onOpen }: {
       })}
     </div>
     <div className="composer-wrap">
-      <div className="team-activity">{members.map((member, index) => <MemberProgress key={member.threadId} member={member} index={index}
-        replies={replies.filter(m => byId(m.sender) === member)} selected={selectedId === member.threadId} onOpen={onOpen} />)}</div>
+      <Tooltip.Provider delayDuration={TOOLTIP_DELAY_MS} disableHoverableContent>
+        <div className="team-activity">{members.map((member, index) => <MemberProgress key={member.threadId} member={member} index={index}
+          replies={replies.filter(m => byId(m.sender) === member)} selected={selectedId === member.threadId} onOpen={onOpen} />)}</div>
+      </Tooltip.Provider>
       <div className="composer">
         {error && <p className="dialog-error" role="alert">{error.message}</p>}
         <textarea ref={input} rows={3} value={draft} aria-label="群聊消息" placeholder="发给所有人，或 @ 指定成员" onChange={e => setDraft(id, e.currentTarget.value)}

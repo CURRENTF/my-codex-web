@@ -72,7 +72,7 @@ export function MemberModelSettings({ member, settings }: {
       {name.trim() !== teamMemberName(member) && <button className="button secondary" disabled={!name.trim() || rename.isPending}>保存名称</button>}
     </form>
     {rename.error && <p className="dialog-error" role="alert">{rename.error.message}</p>}
-    <div className="team-model-heading"><strong>{BACKEND_LABELS[backend]}</strong>
+    <div className="team-model-heading"><strong>模型</strong>
       <span role="status">{save.isPending ? "保存中…" : save.isSuccess ? "已保存，下轮生效" : "下轮生效"}</span>
     </div>
     <TeamModelFields backend={backend} models={models} value={selection(backend, models, settings.model, settings.reasoning)}
