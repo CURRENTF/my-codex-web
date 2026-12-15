@@ -27,6 +27,7 @@ import { StatusIcon, statusText } from "./StatusIcon";
 import { SubagentStatus } from "./SubagentStatus";
 import { ForkTreeButton } from "./ForkTreeButton";
 import { SideChatExport } from "./SideChatExport";
+import { teamDetailTurns } from "../features/session/team-detail";
 import { Timeline } from "./Timeline";
 
 type ForkRequest = {
@@ -139,15 +140,8 @@ export function SessionPane({ threadId, project, projects, models, sessions = []
   const move = useMutation({ mutationFn: (projectId: string) => api(`/api/sessions/${threadId}/project`, { method: "PATCH", body: JSON.stringify({ projectId, clientRequestId: newClientRequestId() }) }), onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["sessions"] }); } });
   const archive = useMutation({ mutationFn: () => api(`/api/sessions/${threadId}/archive`, { method: "POST", body: JSON.stringify({ clientRequestId: newClientRequestId() }) }), onSuccess: () => { if (onArchived) onArchived(threadId); else removeCachedSessionSummary(queryClient, threadId); } });
   const projectLabel = sideChat ? project.name : project.name;
-  const turns = useMemo(() => {
-    const history = payload?.thread.turns ?? [];
-    if (!teamDetail) return history;
-    return history.map(turn => ({ ...turn, items: turn.items.map(item => item.type !== "userMessage" ? item : {
-      ...item, content: item.content.map(part => part.text?.startsWith("[Team] ") ? {
-        ...part, text: part.text.replace(/^\[Team\] [\s\S]*?\n\[群聊消息\]\n/, ""),
-      } : part),
-    }) }));
-  }, [payload?.thread.turns, teamDetail]);
+  const turns = useMemo(() => payload?.thread.turns ?? [], [payload?.thread.turns]);
+  const displayTurns = useMemo(() => teamDetail ? teamDetailTurns(turns) : turns, [turns, teamDetail]);
   const canReconcileOptimistic = canReconcileOptimisticUserMessages(turns);
   useEffect(() => {
     if (!canReconcileOptimistic) return;
@@ -193,7 +187,7 @@ export function SessionPane({ threadId, project, projects, models, sessions = []
       {!sideChat && side.isError && <div className="session-action-error" role="alert"><WarningCircle size={15} weight="fill" /><span>Side Chat 创建失败：{side.error.message}</span><button onClick={() => side.reset()} aria-label="关闭 Side Chat 创建错误"><X size={14} /></button></div>}
       {backend !== "agy" && shouldShowFullAccessNotice(payload.settings.accessMode, composerAccessMode, fullAccessNoticeSeen) && <div className="full-access-notice"><ShieldWarning size={16} weight="fill" /><span><strong>此 Project 已启用 Full Access</strong>{BACKEND_LABELS[backend]} 可以修改工作区外的文件并执行不经逐次审批的命令。</span><button onClick={onAcknowledgeFullAccess}>知道了</button></div>}
     </div>
-    <div className="timeline-area"><Timeline key={threadId} threadId={threadId} onRetry={retryBlocked ? undefined : (message) => retryRef.current?.(message)} sessions={sideChat ? undefined : sessions} onOpenThread={onOpenThread} turns={turns} canFork={!sideChat && supportsFork && branchActionsAvailable} emptyActions={!sideChat && !payload.goal && onChangeBackend && <div className="empty-session-backends">
+    <div className="timeline-area"><Timeline key={threadId} threadId={threadId} onRetry={retryBlocked ? undefined : (message) => retryRef.current?.(message)} sessions={sideChat ? undefined : sessions} onOpenThread={onOpenThread} turns={displayTurns} canFork={!sideChat && supportsFork && branchActionsAvailable} emptyActions={!sideChat && !payload.goal && onChangeBackend && <div className="empty-session-backends">
       <div className="backend-segmented" role="group" aria-label="对话后端" aria-busy={changeBackend.isPending}>
         {BACKEND_IDS.map((id) => <button key={id} type="button" aria-pressed={backend === id} aria-label={`使用 ${BACKEND_LABELS[id]} 后端`} disabled={changeBackend.isPending || uploading || hasActiveTurn || !project.available || connectionState !== "connected"} onClick={() => { if (id === backend) changeBackend.reset(); else changeBackend.mutate(id); }}>
           {changeBackend.isPending && changeBackend.variables === id && <SpinnerGap size={13} className="spinning" aria-hidden="true" />}{BACKEND_LABELS[id]}

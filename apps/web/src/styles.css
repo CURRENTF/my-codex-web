@@ -1356,15 +1356,30 @@ code, pre { font-family: var(--mono); }
 .team-message .agent-message { margin-top: 4px; }
 .team-notice { color: var(--warning); text-align: center; font-size: 12px; margin: 12px 0; }
 .team-activity { margin: 0 0 7px; max-height: 23dvh; overflow-y: auto; }
-.team-member { position: relative; padding-right: 32px; }
+.team-member { position: relative; padding-right: 32px; display: flex; align-items: center; gap: 4px; }
+.team-replies { display: flex; flex: none; max-width: 38%; overflow-x: auto; gap: 2px; }
+.team-replies button { flex: none; padding: 5px 7px; border-radius: 6px; color: var(--accent); font-size: 12px; }
+.team-replies button:hover { background: var(--accent-soft); }
 .team-gear { position: absolute; right: 0; inset-block: 0; margin-block: auto; width: 28px; height: 28px; }
 .team-gear[data-state="open"] { background: var(--accent-soft); color: var(--accent); }
-.team-progress { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; color: var(--text-soft); font-size: 12px; text-align: left; }
+.team-progress { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; color: var(--text-soft); font-size: 12px; text-align: left; }
 .team-progress strong { max-width: 44%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 550; color: var(--text); }
 .team-progress span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .team-progress:hover, .team-mention:hover { background: var(--surface-hover); color: var(--text); }
 .team-progress[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
 .team-pane .composer textarea { overflow-y: auto; field-sizing: content; }
+.timeline-area:has(> .team-question) { display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
+.team-question, .team-relay summary { display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--text-soft); cursor: pointer; }
+.team-question { padding: 8px 4%; text-align: left; border-bottom: 1px solid var(--line); }
+.team-question strong { color: var(--accent); }
+.team-question:hover, .team-relay summary:hover { color: var(--text); }
+.team-question span, .team-relay summary :is(strong, span) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.team-question span, .team-relay summary span { flex: 1; }
+.team-relay { margin: 10px 0; padding-left: 10px; border-left: 2px solid var(--line-strong); }
+.team-relay summary { padding: 5px 0; }
+.team-relay summary strong { max-width: 60%; font-weight: 550; }
+.team-relay[open] summary svg { transform: rotate(90deg); }
+.team-relay[open] summary span { display: none; }
 .team-mentions { display: flex; min-width: 0; overflow-x: auto; }
 .team-mention { flex: none; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-soft); font-size: 12px; border-radius: 6px; padding: 4px 6px; }
 

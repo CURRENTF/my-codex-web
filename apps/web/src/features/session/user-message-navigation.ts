@@ -9,6 +9,7 @@ export interface UserMessageTarget {
   preview: string;
   responsePreview: string;
   optimistic: boolean;
+  teamQuestion?: boolean;
 }
 
 export const DEFAULT_USER_MESSAGE_TICKS = 20;
@@ -49,7 +50,9 @@ export function userMessageTargets(turns: SessionTurn[], optimisticMessages: Opt
     let preceding: UserMessageTarget | null = null;
     turn.items.forEach((item) => {
       if (item.type === "userMessage") {
+        if (item.teamSource?.kind === "member") return;
         preceding = { key: item.id, turnIndex, preview: preview(userMessageText(item)), responsePreview: "", optimistic: false };
+        if (item.teamSource?.kind === "user") preceding.teamQuestion = true;
         targets.push(preceding);
       } else if (item.type === "agentMessage" && preceding && item.text.trim() && preceding.responsePreview.length < 240) {
         preceding.responsePreview = preview(`${preceding.responsePreview} ${item.text}`);

@@ -89,6 +89,10 @@ function UserMessageCopy({ text }: { text: string }) {
 
 function UserMessage({ item, cwd }: { item: Extract<CodexItem, { type: "userMessage" }>; cwd: string }) {
   const text = userMessageText(item);
+  if (item.teamSource?.kind === "member") return <details className="team-relay">
+    <summary><CaretRight size={13} /><strong>来自 {item.teamSource.name}</strong><span>{text}</span></summary>
+    <AgentMessage text={text} cwd={cwd} />
+  </details>;
   const attachments = item.content.flatMap<DisplayAttachment>((part, index) => {
     if (part.type === "image" || part.type === "localImage") {
       return [{ key: `${part.type}-${index}`, kind: "image", name: part.name ?? part.path?.split("/").at(-1) ?? "图片", url: part.displayUrl ?? part.url }];
@@ -261,6 +265,7 @@ export function Timeline({ threadId, onRetry, turns, canFork = true, cwd, onFork
   const optimisticMessages = useAppStore((state) => state.optimisticUserMessages[threadId] ?? EMPTY_OPTIMISTIC_MESSAGES);
   const visibleOptimisticMessages = unconfirmedOptimisticUserMessages(turns, optimisticMessages);
   const messageTargets = userMessageTargets(turns, visibleOptimisticMessages);
+  const question = messageTargets.findLast(target => target.teamQuestion);
   // Defer the static-to-virtual switch until the reader returns to the bottom.
   const useStaticTimeline = turns.length <= 40 || (startedStatic.current && !canVirtualize);
   const hasContent = turns.length > 0 || visibleOptimisticMessages.length > 0;
@@ -334,5 +339,10 @@ export function Timeline({ threadId, onRetry, turns, canFork = true, cwd, onFork
   const timeline = !hasContent ? empty : useStaticTimeline
     ? <div ref={staticTimeline} className="timeline timeline-static">{turns.map((turn, index) => { const boundary = forkBoundaryForTurn(turns, index); return <TurnBlock key={turn.id} turn={turn} previousTurnId={boundary.previousCompletedTurnId} canFork={canFork && boundary.canFork} onFork={onFork} onSideChat={onSideChat} onOpenDiff={setSelectedDiff} cwd={cwd} />; })}{optimistic}</div>
     : <Virtuoso ref={virtualTimeline} className="timeline" data={turns} followOutput="smooth" initialTopMostItemIndex={Math.max(0, turns.length - 1)} components={{ Footer: () => optimistic }} itemContent={(index, turn) => { const boundary = forkBoundaryForTurn(turns, index); return <TurnBlock turn={turn} previousTurnId={boundary.previousCompletedTurnId} canFork={canFork && boundary.canFork} onFork={onFork} onSideChat={onSideChat} onOpenDiff={setSelectedDiff} cwd={cwd} />; }} />;
-  return <div ref={timelineShell} className={`timeline-shell ${selectedDiff ? "with-diff" : ""}`}>{timeline}{showUserMessageRail && <UserMessageRail threadId={threadId} sessions={sessions} turns={turns} onOpenThread={onOpenThread} targets={messageTargets} virtual={!useStaticTimeline} onNavigate={scrollToMessage} />}{selectedDiff && <aside className="diff-panel"><header><div><strong>{selectedDiff.path}</strong><span>{selectedDiff.kind}</span></div><button onClick={() => setSelectedDiff(null)} aria-label="关闭 Diff"><X size={16} /></button></header><pre className="diff-output"><DiffLines diff={selectedDiff.diff} /></pre></aside>}</div>;
+  return <>
+    {question && <button className="team-question" onClick={() => scrollToMessage(question)} aria-label="定位我的最新消息">
+      <strong>我</strong><span>{question.preview}</span><CaretRight size={13} />
+    </button>}
+    <div ref={timelineShell} className={`timeline-shell ${selectedDiff ? "with-diff" : ""}`}>{timeline}{showUserMessageRail && <UserMessageRail threadId={threadId} sessions={sessions} turns={turns} onOpenThread={onOpenThread} targets={messageTargets} virtual={!useStaticTimeline} onNavigate={scrollToMessage} />}{selectedDiff && <aside className="diff-panel"><header><div><strong>{selectedDiff.path}</strong><span>{selectedDiff.kind}</span></div><button onClick={() => setSelectedDiff(null)} aria-label="关闭 Diff"><X size={16} /></button></header><pre className="diff-output"><DiffLines diff={selectedDiff.diff} /></pre></aside>}</div>
+  </>;
 }

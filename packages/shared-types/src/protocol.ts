@@ -80,6 +80,12 @@ export interface TeamMessage {
   progress?: boolean;
 }
 
+export function isTeamSilence(text: string): boolean {
+  return /^(?:静默|「静默」)$/.test(text.trim());
+}
+
+export const TEAM_MESSAGE_SEPARATOR = "\n[群聊消息]\n";
+
 export interface SessionSummary {
   members?: TeamMember[];
   backend?: BackendId;
@@ -258,7 +264,7 @@ export interface NativeMessage {
 
 export type SessionItem =
   | NativeMessage
-  | { type: "userMessage"; id: string; clientId?: string | null; content: UserMessagePart[] }
+  | { type: "userMessage"; id: string; clientId?: string | null; content: UserMessagePart[]; teamSource?: { kind: "user" } | { kind: "member"; name: string } }
   | { type: "agentMessage"; id: string; text: string; phase?: string; delivery?: "async"; questions?: AsyncUserInputQuestion[]; localImageUrls?: Record<string, string>; localPathUrls?: Record<string, string>; localPathKinds?: Record<string, "file" | "directory"> }
   | { type: "reasoning"; id: string; summary: string[] }
   | { type: "plan"; id: string; text: string }
