@@ -225,11 +225,13 @@ function OptimisticMessages({ messages, cwd, onRetry }: { messages: OptimisticUs
   return <section className="turn-block optimistic-message-block" aria-live="polite">{messages.map((message) => {
     const label = message.state === "sending" ? "发送中" : message.state === "uncertain" ? "正在确认" : "排队中";
     return <div className={`pending-user-message ${message.text ? "has-copy" : ""}`} data-state={message.state} data-client-user-message-id={message.clientUserMessageId} data-user-message-id={`optimistic:${message.clientUserMessageId}`} key={message.clientUserMessageId}>
-      {message.text && <UserMessageCopy text={message.text} />}
-      {message.state === "failed" ? <button type="button" className="user-message-retry" aria-label="发送失败，点击重试"
-        data-tooltip={message.error ? `发送失败，点击重试：${message.error}` : "发送失败，点击重试"}
-        disabled={!onRetry} onClick={() => onRetry?.(message)}><WarningCircle size={19} weight="fill" /></button>
-        : <span className="pending-user-status"><SpinnerGap className="spinning" size={12} />{label}</span>}
+      <span className="pending-user-actions">
+        {message.state === "failed" ? <button type="button" className="user-message-retry" aria-label="发送失败，点击重试"
+          data-tooltip={message.error ? `发送失败，点击重试：${message.error}` : "发送失败，点击重试"}
+          disabled={!onRetry} onClick={() => onRetry?.(message)}><WarningCircle size={19} weight="fill" /></button>
+          : <span className="pending-user-status"><SpinnerGap className="spinning" size={12} />{label}</span>}
+        {message.text && <UserMessageCopy text={message.text} />}
+      </span>
       <div className={message.attachments?.length ? "message-with-attachments" : undefined}>{message.text && <div className="pending-user-text agent-message-text"><MarkdownMessage text={message.text} cwd={cwd} /></div>}<AttachmentList attachments={(message.attachments ?? []).map((attachment) => ({ key: attachment.id, kind: attachment.kind, name: attachment.name, url: attachment.kind === "image" ? attachment.url : `${attachment.url}?download=1`, detail: `${Math.ceil(attachment.size / 1_024)} KiB` }))} />
       </div>
     </div>;
