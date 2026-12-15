@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { preferredReasoningForModel } from "../../apps/web/src/features/composer/composer-preferences";
 import { apiErrorCode, expectedSteerTurnId, isTurnFinishedConflict } from "../../apps/web/src/features/composer/composer-intent";
 
 const composerSource = readFileSync(
@@ -124,8 +125,14 @@ describe("Composer submission intent", () => {
   });
 
   it("prefers high reasoning and uses agy's native defaults", () => {
-    expect(composerSource).toMatch(/function preferredReasoningForModel[\s\S]*item\.effort === "high"[\s\S]*model\?\.defaultReasoning/);
-    expect(composerSource).toContain('if (backend === "agy") return model?.defaultReasoning ?? "";');
+    const model = {
+      id: "model", model: "model", displayName: "Model", description: "", isDefault: true,
+      defaultReasoning: "medium", supportedReasoning: [{ effort: "medium" }, { effort: "high" }],
+      serviceTiers: [], defaultServiceTier: null, inputModalities: ["text"],
+    };
+    expect(preferredReasoningForModel(model, "codex")).toBe("high");
+    expect(preferredReasoningForModel(model, "agy")).toBe("medium");
+    expect(preferredReasoningForModel({ ...model, supportedReasoning: [{ effort: "medium" }] }, "codex")).toBe("medium");
     expect(composerSource).toContain("const nextReasoning = preferredReasoningForModel(option, backend)");
     expect(composerSource).toContain("setReasoning(nextReasoning)");
   });

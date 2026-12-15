@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 import {
-  sessionBackend, type AccessMode, type AdapterEvent, type AdapterPendingRequest, type GoalUpdate,
+  sessionBackend, type AccessMode, type AdapterEvent, type AdapterPendingRequest, type GoalUpdate, type ModelOption,
   type ReviewTarget, type SessionSettings, type SessionSummary, type SkillReference,
 } from "@codex-web/shared-types";
 import { JsonRpcError, OperationUncertainError } from "@codex-web/codex-adapter";
@@ -128,6 +128,21 @@ export class SessionService extends EventEmitter {
     });
   }
 
+  async setNextTurnModel(threadId: string, option: ModelOption, reasoning: string) {
+    return this.sessionLocks.withKey(threadId, async () => {
+      this.requireMapping(threadId);
+      await this.sessionSettings.ensureSessionSettings(threadId);
+      const current = this.sessionSettings.getSettings(threadId);
+      const serviceTier = option.serviceTiers.some(t => t.id === current.serviceTier) ? current.serviceTier ?? null : null;
+      const next = { model: option.model, reasoning, serviceTier };
+      this.repositories.setSessionTurnSettings(threadId, next);
+      this.sessionSettings.nextModel.set(threadId, next);
+      const settings = { ...current, ...next };
+      this.runtimes.handleEvent({ type: "settingsUpdated", threadId, settings });
+      return settings;
+    });
+  }
+
   async setAccessModeOverride(threadId: string, accessMode: AccessMode): Promise<SessionSettings> {
     if (sessionBackend(threadId) !== "codex" && accessMode !== "fullAccess") throw Object.assign(new Error(`${sessionBackend(threadId)} 使用原生权限，不支持 Codex 沙箱模式`), { statusCode: 400 });
     return this.sessionLocks.withKey(threadId, async () => {
@@ -142,8 +157,8 @@ export class SessionService extends EventEmitter {
       const mapping = this.requireMapping(threadId);
       this.repositories.setSessionAccessModeOverride(threadId, accessMode);
       const current = this.settings.get(threadId) ?? resolveSessionSettings(this.requireProject(mapping.project_id), {});
-      const settings = { ...current, accessMode };
-      this.settings.set(threadId, settings);
+      this.settings.set(threadId, { ...current, accessMode });
+      const settings = this.sessionSettings.getSettings(threadId);
       this.runtimes.handleEvent?.({ type: "settingsUpdated", threadId, settings });
       return settings;
     });
@@ -336,6 +351,7 @@ export class SessionService extends EventEmitter {
         throw error;
       }
       this.recovery.clearUncertainTurn(threadId);
+      this.sessionSettings.nextModel.delete(threadId);
       this.sessionSettings.persistLastTurnSettings(threadId, settings);
       this.settings.set(threadId, settings);
       response = { ...response, turn: this.attachments?.decorateTurn(response.turn, threadId) ?? response.turn };
@@ -481,7 +497,10 @@ export class SessionService extends EventEmitter {
     event = this.sessionSettings.withPreferredAccessMode(event);
     event = this.attachments?.decorateEvent(event) ?? event;
     this.recovery.handleEvent(event);
-    if (event.type === "settingsUpdated") this.settings.set(event.threadId, event.settings);
+    if (event.type === "settingsUpdated") {
+      this.settings.set(event.threadId, event.settings);
+      event = { ...event, settings: this.sessionSettings.getSettings(event.threadId) };
+    }
     this.snapshots.updateSessionSnapshot(event);
     if (event.type === "tokenUsageUpdated" && event.totalUsage) {
       const settings = this.settings.get(event.threadId);
@@ -572,6 +591,7 @@ export class SessionService extends EventEmitter {
 
   private clearSessionCaches(threadId: string): void {
     this.settings.delete(threadId);
+    this.sessionSettings.nextModel.delete(threadId);
     this.autoTitle.clear(threadId);
     this.recovery.clearSession(threadId);
     this.snapshots.clearSession(threadId);

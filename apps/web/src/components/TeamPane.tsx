@@ -1,12 +1,14 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowUp, CaretRight, CheckCircle, Stop, UsersThree } from "@phosphor-icons/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import * as Popover from "@radix-ui/react-popover";
+import { ArrowUp, CaretRight, CheckCircle, Circle, Gear, Stop, UsersThree } from "@phosphor-icons/react";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BACKEND_IDS, BACKEND_LABELS, mergeStreamingText, type BackendId, type BackendOption, type Project,
   type SessionSummary, type TeamMember, type TeamMessage,
 } from "@codex-web/shared-types";
-import { sessionCreationDefaults, useComposerPreferences } from "../features/composer/composer-preferences";
+import type { TeamModel } from "../features/composer/team-model";
+import { initialTeamModel, MemberModelSettings, TeamModelFields } from "./TeamModelFields";
 import { fetchMergedSession } from "../features/session/session-query";
 import { api, newClientRequestId } from "../lib/api";
 import { useAppStore } from "../state/store";
@@ -19,15 +21,25 @@ export function TeamDialog({ projects, initialProject, onClose, onCreated }: {
   const [project, setProject] = useState(initialProject);
   const [title, setTitle] = useState("");
   const [selected, setSelected] = useState<BackendId[]>(["codex", "agy"]);
+  const [choices, setChoices] = useState<Partial<Record<BackendId, TeamModel>>>({});
   const catalog = useQuery({ queryKey: ["backends"], queryFn: () => api<BackendOption[]>("/api/backends"), staleTime: 0 });
   const option = (id: BackendId) => catalog.data?.find(b => b.id === id);
+  const currentProject = projects.find(p => p.id === project);
+  const members = selected.map(backend => {
+    const models = option(backend)?.models ?? [];
+    const choice = choices[backend] ?? initialTeamModel(backend, models, currentProject);
+    return { backend, ...choice };
+  });
+  const invalid = members.filter(({ backend, model, reasoning }) => {
+    const source = option(backend);
+    const selectedModel = source?.models.find(m => m.model === model);
+    return source?.available && model && !selectedModel?.supportedReasoning.some(r => r.effort === reasoning);
+  });
   const create = useMutation({
     mutationFn: () => {
-      const members = selected.map(backend => ({
-        backend, ...sessionCreationDefaults(useComposerPreferences.getState(), option(backend)?.models ?? [], backend),
-      }));
+      const settings = members.map(({ backend, model, reasoning }) => model ? { backend, model, reasoning } : { backend });
       return api<SessionSummary>(`/api/projects/${project}/teams`, { method: "POST", body: JSON.stringify({
-        title: title.trim() || selected.map(id => BACKEND_LABELS[id]).join(" + "), members, clientRequestId: newClientRequestId(),
+        title: title.trim() || selected.map(id => BACKEND_LABELS[id]).join(" + "), members: settings, clientRequestId: newClientRequestId(),
       }) });
     },
     onSuccess: onCreated,
@@ -41,22 +53,30 @@ export function TeamDialog({ projects, initialProject, onClose, onCreated }: {
         </select></label>
         <label className="field-label">群聊名称<input autoFocus maxLength={200} value={title} onChange={e => setTitle(e.target.value)}
           placeholder={selected.map(id => BACKEND_LABELS[id]).join(" + ")} /></label>
-        <fieldset disabled={create.isPending}><legend>成员</legend>
+        <fieldset disabled={create.isPending}>
+          <legend className="team-option"><span>成员</span><span className="team-model-fields"><span>模型</span><span>推理强度</span></span></legend>
           <div className="team-options">{BACKEND_IDS.map(id => {
-            const active = selected.includes(id);
-            return <button key={id} type="button" aria-pressed={active} onClick={() => setSelected(active ? selected.filter(s => s !== id) : [...selected, id])}>
-              <CheckCircle size={16} weight={active ? "fill" : "regular"} />{BACKEND_LABELS[id]}
-            </button>;
+            const active = members.find(m => m.backend === id);
+            const source = option(id);
+            return <div key={id} className="team-option">
+              <button className="team-toggle" type="button" aria-pressed={!!active}
+                onClick={() => setSelected(active ? selected.filter(s => s !== id) : [...selected, id])}>
+                {active ? <CheckCircle size={16} weight="fill" /> : <Circle size={16} />}{BACKEND_LABELS[id]}
+              </button>
+              {active && source?.available && <TeamModelFields backend={id} models={source.models} value={active}
+                disabled={create.isPending} onChange={choice => setChoices(prev => ({ ...prev, [id]: choice }))} />}
+            </div>;
           })}</div>
         </fieldset>
         <Dialog.Description className="dialog-description">成员共用项目目录。agy 和 pi 以 Full Access 运行，可直接修改文件和执行命令。</Dialog.Description>
         {catalog.isError && <p className="dialog-error">{catalog.error.message}</p>}
         {selected.length < 2 && <p className="dialog-error">至少选择两位成员</p>}
         {!catalog.isFetching && selected.filter(id => !option(id)?.available).map(id => <p key={id} className="dialog-error">{BACKEND_LABELS[id]} {option(id)?.message || "未就绪"}</p>)}
+        {invalid.map(m => <p key={m.backend} className="dialog-error">{BACKEND_LABELS[m.backend]} 模型或推理强度不可用，请重新选择</p>)}
         {create.error && <p className="dialog-error" role="alert">{create.error.message}</p>}
         <div className="dialog-actions">
           <button className="button secondary" disabled={create.isPending} onClick={onClose}>取消</button>
-          <button className="button primary" disabled={create.isPending || catalog.isFetching || selected.length < 2 || selected.some(id => !option(id)?.available)}
+          <button className="button primary" disabled={create.isPending || catalog.isFetching || invalid.length > 0 || selected.length < 2 || selected.some(id => !option(id)?.available)}
             onClick={() => create.mutate()}>{create.isPending ? "正在创建" : "创建群聊"}</button>
         </div>
       </Dialog.Content>
@@ -83,12 +103,23 @@ function MemberProgress({ member: { threadId, backend }, selected, onOpen }: {
   const label = BACKEND_LABELS[backend];
   const status = query.error ? "加载失败" : state === "running" && action ? action
     : state === "idle" && turn?.status === "completed" ? "已完成" : statusText(state);
-  return <button className="team-progress" aria-label={`查看 ${label} 工作进度`} aria-pressed={selected} onClick={() => onOpen(threadId)}>
-    <StatusIcon state={state} /><strong>{label}</strong>
-    <span>{status}</span>
-    {!!live?.backgroundTaskCount && <small>{live.backgroundTaskCount} 个后台任务</small>}
-    <CaretRight size={14} />
-  </button>;
+  const settingsLabel = `${label} 模型设置`;
+  return <div className="team-member">
+    <button className="team-progress" aria-label={`查看 ${label} 工作进度`} aria-pressed={selected} onClick={() => onOpen(threadId)}>
+      <StatusIcon state={state} /><strong>{label}</strong>
+      <span>{status}</span>
+      {!!live?.backgroundTaskCount && <small>{live.backgroundTaskCount} 个后台任务</small>}
+      <CaretRight size={14} />
+    </button>
+    <Popover.Root>
+      <Popover.Trigger asChild><button className="icon-button team-gear" aria-label={settingsLabel} data-tooltip={settingsLabel}
+        disabled={!query.data}><Gear size={16} /></button></Popover.Trigger>
+      <Popover.Portal><Popover.Content className="popover-content team-model-popover" side="top" align="start"
+        sideOffset={6} collisionPadding={10} aria-label={settingsLabel}>
+        {query.data && <MemberModelSettings threadId={threadId} backend={backend} settings={query.data.settings} />}
+      </Popover.Content></Popover.Portal>
+    </Popover.Root>
+  </div>;
 }
 
 export function TeamPane({ team, project, selectedId, onOpen }: {
@@ -117,7 +148,9 @@ export function TeamPane({ team, project, selectedId, onOpen }: {
     },
   });
   const stop = useMutation({ mutationFn: () => api(`/api/sessions/${id}/interrupt`, { method: "POST", body: JSON.stringify({ clientRequestId: newClientRequestId() }) }) });
-  const canSend = connected && project.available && !!draft.trim() && !send.isPending && !stop.isPending;
+  const savingModel = useIsMutating({ mutationKey: ["team-model"], predicate: mutation =>
+    members.some(m => m.threadId === mutation.options.mutationKey?.[1]) });
+  const canSend = !savingModel && connected && project.available && !!draft.trim() && !send.isPending && !stop.isPending;
   const error = history.error ?? send.error ?? stop.error;
   return <section className="session-pane team-pane">
     <header className="session-header"><div className="breadcrumb"><span className="breadcrumb-project">{project.name}</span>

@@ -1304,13 +1304,29 @@ code, pre { font-family: var(--mono); }
 /* Team conversations share the Session / Side Chat split and compact tabs. */
 .sidebar-top .team-create { flex: none; align-self: center; }
 .team-row-icon { flex: none; color: var(--text-soft); }
-.team-dialog { display: grid; gap: 14px; }
+.team-dialog { width: min(480px, calc(100vw - 28px)); display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.team-dialog fieldset { min-width: 0; }
+.team-dialog .dialog-description, .team-dialog .dialog-actions, .team-dialog .dialog-error { margin: 0; }
 .team-dialog .field-label { display: grid; gap: 6px; }
 .team-dialog select { border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); padding: 8px; }
-.team-dialog legend { color: var(--text-soft); font-size: 12px; margin-bottom: 6px; }
-.team-options { display: flex; gap: 6px; }
-.team-options button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; height: 36px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
-.team-options button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); border-color: currentColor; }
+.team-dialog legend { width: 100%; color: var(--text-soft); font-size: 11px; font-weight: 620; margin-bottom: 6px; }
+.team-options { display: grid; gap: 7px; }
+.team-option { display: grid; grid-template-columns: 82px minmax(0, 1fr); align-items: center; gap: 7px; }
+.team-toggle { display: flex; align-items: center; gap: 6px; height: 35px; padding: 0 7px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+.team-toggle[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); border-color: color-mix(in srgb, currentColor 32%, transparent); }
+.team-model-fields { display: grid; grid-template-columns: minmax(0, 1fr) 88px; gap: 7px; }
+.team-model-fields .model:only-child { grid-column: 1 / -1; }
+.team-model-fields .settings-select-trigger:not(:disabled)::after { content: ""; flex: none; width: 5px; height: 5px; border: solid var(--text-soft); border-width: 0 1px 1px 0; transform: translateY(-2px) rotate(45deg); }
+.team-model-fields .settings-select-value { font-size: 12px; }
+.team-model-popover { width: min(348px, calc(100vw - 20px)); padding: 12px; }
+.team-model-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; font-size: 13px; }
+.team-model-heading span { color: var(--text-soft); font-size: 11px; }
+@media (max-width: 440px) {
+  .team-option { grid-template-columns: 67px minmax(0, 1fr); gap: 5px; }
+  .team-toggle { gap: 3px; padding: 0 4px; font-size: 12px; }
+  .team-dialog .team-model-fields { grid-template-columns: minmax(0, 1fr) 73px; gap: 5px; }
+  .team-dialog .settings-dialog-select { padding: 0 5px; gap: 3px; }
+}
 .team-history { grid-area: timeline; min-height: 0; overflow: auto; padding: 22px max(4%, (100% - 800px) / 2) 0; }
 .team-history .user-message > div { white-space: pre-wrap; overflow-wrap: anywhere; }
 .team-empty { display: grid; height: 100%; place-content: center; justify-items: center; gap: 12px; color: var(--text-soft); font-size: 15px; }
@@ -1321,8 +1337,11 @@ code, pre { font-family: var(--mono); }
 .team-message .agent-message { margin-top: 4px; }
 .team-notice { color: var(--warning); text-align: center; font-size: 12px; margin: 12px 0; }
 .team-activity { margin: 0 0 7px; }
+.team-member { position: relative; }
+.team-gear { position: absolute; left: 76px; inset-block: 0; margin-block: auto; width: 28px; height: 28px; }
+.team-gear[data-state="open"] { background: var(--accent-soft); color: var(--accent); }
 .team-progress { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; color: var(--text-soft); font-size: 12px; text-align: left; }
-.team-progress strong { min-width: 46px; font-weight: 550; color: var(--text); }
+.team-progress strong { min-width: 66px; font-weight: 550; color: var(--text); }
 .team-progress span { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .team-progress:hover, .team-mention:hover { background: var(--surface-hover); color: var(--text); }
 .team-progress[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }

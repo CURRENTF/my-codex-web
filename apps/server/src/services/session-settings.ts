@@ -42,6 +42,8 @@ export function requireMapping(repositories: Repositories, runtimes: ThreadRunti
 
 export class SessionSettingsStore {
   readonly settings = new Map<string, SessionSettings>();
+  // Keep the active turn's adapter settings intact for resume and token accounting.
+  readonly nextModel = new Map<string, Pick<SessionSettings, "model" | "reasoning" | "serviceTier">>();
 
   constructor(
     private readonly repositories: Repositories,
@@ -53,14 +55,14 @@ export class SessionSettingsStore {
 
   resolveSettings(projectId: string, input: TurnSettings, threadId?: string) {
     const project = requireProject(this.repositories, projectId);
-    const current = threadId ? this.settings.get(threadId) : undefined;
+    const current = threadId ? this.getSettings(threadId) : undefined;
     return resolveSessionSettings(project, input, current);
   }
 
   getSettings(threadId: string) {
-    const current = this.settings.get(threadId);
-    if (current) return current;
-    return this.projectDefaults(threadId);
+    const current = this.settings.get(threadId) ?? this.projectDefaults(threadId);
+    const next = this.nextModel.get(threadId);
+    return next ? { ...current, ...next } : current;
   }
 
   async ensureSessionSettings(threadId: string): Promise<SessionSettings> {
@@ -101,7 +103,7 @@ export class SessionSettingsStore {
       serviceTier: mapping.has_last_service_tier === 1 ? mapping.last_service_tier : resumed.settings.serviceTier ?? null,
       accessMode: coldAccessMode,
     });
-    if (resumed.thread?.turns.length > 0 && (mapping.last_model == null || mapping.last_reasoning == null || mapping.has_last_service_tier !== 1)) {
+    if (!this.nextModel.has(threadId) && resumed.thread?.turns.length > 0 && (mapping.last_model == null || mapping.last_reasoning == null || mapping.has_last_service_tier !== 1)) {
       this.persistLastTurnSettings(threadId, settings);
     }
     const cachedSnapshot = this.snapshots.sessionSnapshots.get(threadId);

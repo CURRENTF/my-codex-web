@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import {
   BACKEND_LABELS, type BackendId, type SessionItem, type SessionSummary, type TeamMember, type TeamMessage, type UiEvent,
 } from "@codex-web/shared-types";
+import type { BackendRouter } from "../backends/agent-backend.js";
 import { AppError } from "../infra/app-error.js";
 import type { EventGateway } from "../infra/event-gateway.js";
 import type { Repositories } from "../persistence/database.js";
@@ -36,7 +37,8 @@ export class TeamService {
   private readonly relays = new Map<string, number>();
 
   constructor(private readonly db: Repositories, private readonly sessions: SessionService,
-    private readonly runtimes: ThreadRuntimeRegistry, private readonly events: EventGateway) {
+    private readonly runtimes: ThreadRuntimeRegistry, private readonly events: EventGateway,
+    private readonly adapter: Pick<BackendRouter, "describeBackend">) {
     for (const team of db.listTeams()) this.register(team as Team);
     events.on("event", event => this.receive(event));
   }
@@ -55,8 +57,9 @@ export class TeamService {
     const members: TeamMember[] = [];
     try {
       for (const input of settings) {
-        const { thread } = await this.sessions.createSession(projectId, input, randomUUID());
+        const { thread, settings: initial } = await this.sessions.createSession(projectId, input, randomUUID());
         members.push({ threadId: thread.id, backend: input.backend });
+        if (input.model) this.db.setSessionTurnSettings(thread.id, { ...initial, serviceTier: initial.serviceTier ?? null });
       }
       const team: Team = {
         threadId: `team:${randomUUID()}`, members, projectId, title, preview: "", createdAt: Date.now(), updatedAt: Date.now(),
@@ -71,6 +74,17 @@ export class TeamService {
       await Promise.allSettled(members.map(m => this.sessions.archive(m.threadId)));
       throw error;
     }
+  }
+
+  async setMemberModel(threadId: string, model: string, reasoning: string) {
+    const member = this.byMember.get(threadId)?.members.find(m => m.threadId === threadId);
+    if (!member) throw new AppError(404, null, "群聊成员不存在");
+    const catalog = await this.adapter.describeBackend(member.backend);
+    const option = catalog.models.find(m => m.model === model);
+    if (!option || !option.supportedReasoning.some(r => r.effort === reasoning)) {
+      throw new AppError(400, null, "模型或推理强度不可用，请刷新模型列表后重选。");
+    }
+    return this.sessions.setNextTurnModel(threadId, option, reasoning);
   }
 
   private notify(team: Team) {

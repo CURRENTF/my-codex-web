@@ -27,6 +27,13 @@ export function registerSessionRoutes(app: FastifyInstance, { sessions, reposito
     }).parse(request.body);
     return once(request, body.clientRequestId, () => teams.create(projectId, body.title, body.members));
   });
+  app.patch("/api/teams/members/:threadId/model", async request => {
+    const threadId = idSchema.parse((request.params as { threadId: string }).threadId);
+    const { model, reasoning, clientRequestId } = z.object({
+      model: z.string().trim().min(1), reasoning: z.string().trim().min(1), clientRequestId: requestIdSchema,
+    }).parse(request.body);
+    return once(request, clientRequestId, () => teams.setMemberModel(threadId, model, reasoning));
+  });
   app.get("/api/teams/:id/messages", async request => repositories.teamHistory(idSchema.parse((request.params as { id: string }).id)));
   app.post("/api/teams/:id/messages", async request => {
     const id = idSchema.parse((request.params as { id: string }).id);

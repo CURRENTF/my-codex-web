@@ -275,7 +275,7 @@ export async function createServer() {
   registerSystemRoutes(app, { selfUpdater, serviceRestart, activeUpdateBlockers, machineMetrics, adapter, once });
   registerAttachmentRoutes(app, { attachments });
   registerProjectRoutes(app, { repositories, sessions, indexer, once });
-  const teams = new TeamService(repositories, sessions, runtimes, events);
+  const teams = new TeamService(repositories, sessions, runtimes, events, adapter);
   registerSessionRoutes(app, { sessions, repositories, runtimes, promptScheduler, once, teams });
   registerSideChatRoutes(app, { sessions, once });
 

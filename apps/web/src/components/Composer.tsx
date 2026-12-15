@@ -1,7 +1,8 @@
-import { sessionBackend, backendCapabilities, resolveAgyModel, type BackendId } from "@codex-web/shared-types";
+import { sessionBackend, backendCapabilities, resolveAgyModel } from "@codex-web/shared-types";
+import { useTeamModel } from "../features/composer/team-model";
 import { useBackendCatalog } from "../lib/backend-catalog";
 import { PromptSchedule } from "./PromptSchedule";
-import { composerWordCount, useComposerPreferences } from "../features/composer/composer-preferences";
+import { composerWordCount, preferredReasoningForModel, useComposerPreferences } from "../features/composer/composer-preferences";
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { ArrowUp, ClockCounterClockwise, Command, Cube, Lightning, Paperclip, SpinnerGap, Square, WarningCircle, X } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -31,11 +32,6 @@ function apiErrorCode(error: unknown): unknown {
 }
 
 type DeliveryMode = "steer" | "queue";
-function preferredReasoningForModel(model: ModelOption | undefined, backend: BackendId): string {
-  if (backend === "agy") return model?.defaultReasoning ?? "";
-  return model?.supportedReasoning.find((item) => item.effort === "high")?.effort ?? model?.defaultReasoning ?? "";
-}
-
 function reasoningLabel(effort: string): string {
   return effort ? effort[0]!.toLocaleUpperCase() + effort.slice(1) : "Reasoning";
 }
@@ -198,6 +194,7 @@ export function Composer({ retryRef, errorTarget, threadId, project, models: sup
 
   const hasPayload = draft.trim().length > 0 || attachments.length > 0;
 
+  const memberModel = useTeamModel(threadId);
   const persistAccessMode = useMutation({
     mutationFn: async (next: AccessMode) => {
       const settings = await api<SessionSettings>(`/api/sessions/${threadId}/settings`, {
@@ -272,6 +269,7 @@ export function Composer({ retryRef, errorTarget, threadId, project, models: sup
       const option = models.find((item) => item.model === args || item.id === args);
       if (!option) throw new Error("请选择 /model 菜单中列出的模型。");
       const nextReasoning = preferredReasoningForModel(option, backend);
+      if (teamDetail) await memberModel.mutateAsync({ model: option.model, reasoning: nextReasoning });
       const nextServiceTier = serviceTierForModel(option, effectiveSettings.current.serviceTier);
       const queuedSettings = { ...effectiveSettings.current, model: option.model, reasoning: nextReasoning, serviceTier: nextServiceTier };
       effectiveSettings.current = queuedSettings;
@@ -280,6 +278,7 @@ export function Composer({ retryRef, errorTarget, threadId, project, models: sup
     if (command === "reasoning") {
       const effectiveModel = models.find((item) => item.model === effectiveSettings.current.model || item.id === effectiveSettings.current.model);
       if (!effectiveModel?.supportedReasoning.some((item) => item.effort === args)) throw new Error("请选择当前模型支持的 Reasoning 强度。");
+      if (teamDetail) await memberModel.mutateAsync({ model: effectiveModel.model, reasoning: args });
       const queuedSettings = { ...effectiveSettings.current, reasoning: args };
       effectiveSettings.current = queuedSettings;
       setReasoning(args); setFeedback({ tone: "success", text: `Reasoning 已切换为 ${args}；将在下一 Turn 生效。` }); return { queuedSettings };
@@ -303,7 +302,7 @@ export function Composer({ retryRef, errorTarget, threadId, project, models: sup
       return {};
     }
     updateDraft("$", 1); setFeedback(null); return {};
-  }, [backend, accessMode, contextUsage, fastMode, goal, latestCompletedTurnId, model, models, onAccessModeChange, onForkLatest, onOpenSideChat, persistAccessMode, queryClient, reasoning, runtimeState, selectedModel, threadId, updateDraft]);
+  }, [backend, accessMode, contextUsage, fastMode, goal, latestCompletedTurnId, model, models, onAccessModeChange, onForkLatest, onOpenSideChat, teamDetail, memberModel, persistAccessMode, queryClient, reasoning, runtimeState, selectedModel, threadId, updateDraft]);
 
   const send = useMutation({
     networkMode: "always",
@@ -396,7 +395,7 @@ export function Composer({ retryRef, errorTarget, threadId, project, models: sup
   };
 
   const rememberSteerIntent = () => { if (deliveryMode === "steer" && running && activeTurnId) steerDraftTurnId.current ??= activeTurnId; };
-  const sending = send.isPending || sendingQueuedMessage || !!pendingSubmission || uncertainTurnStart;
+  const sending = memberModel.isPending || send.isPending || sendingQueuedMessage || !!pendingSubmission || uncertainTurnStart;
   const deliver = (text: string, files: UploadedAttachment[], clientUserMessageId: string, source: "composer" | "retry", delivery: MessageDelivery) => {
     beginSubmission(threadId, text, clientUserMessageId, files, source, delivery);
     if (source === "composer") {
@@ -484,8 +483,25 @@ export function Composer({ retryRef, errorTarget, threadId, project, models: sup
           <AccessModeSelect className="access-control" backend={backend} value={accessMode} onValueChange={(next) => { effectiveSettings.current = { ...effectiveSettings.current, accessMode: next }; setAccessMode(next); onAccessModeChange?.(next); persistAccessMode.mutate(next); }} disabled={running || blocked} />
           <div className="composer-controls">
             <div className="composer-settings" role="group" aria-label="模型设置">
-              <SettingsSelect className="model-select" variant="model" ariaLabel="模型" menuLabel="选择模型" value={model} options={modelSelectOptions} placeholder="模型" disabled={running || blocked} onOpen={catalog.refreshIfStale} onRefresh={() => void catalog.refetch()} refreshing={catalog.isFetching} error={catalog.error?.message ?? catalog.data?.message} onValueChange={(next) => { const option = models.find((item) => item.model === next || item.id === next); const nextReasoning = preferredReasoningForModel(option, backend); const nextServiceTier = serviceTierForModel(option, effectiveSettings.current.serviceTier); effectiveSettings.current = { ...effectiveSettings.current, model: next, reasoning: nextReasoning, serviceTier: nextServiceTier }; setModel(next); setReasoning(nextReasoning); setServiceTier(nextServiceTier); }} />
-              {reasoningSelectOptions.length > 1 && <SettingsSelect className="reasoning-select" variant="reasoning" ariaLabel="Reasoning effort" menuLabel="Reasoning effort" value={reasoning} options={reasoningSelectOptions} placeholder="Reasoning" disabled={running || blocked} onValueChange={(next) => { effectiveSettings.current = { ...effectiveSettings.current, reasoning: next }; setReasoning(next); }} />}
+              <SettingsSelect className="model-select" variant="model" ariaLabel="模型" menuLabel="选择模型" value={model} options={modelSelectOptions} placeholder="模型"
+                disabled={running || blocked || memberModel.isPending} onOpen={catalog.refreshIfStale} onRefresh={() => void catalog.refetch()} refreshing={catalog.isFetching} error={catalog.error?.message ?? catalog.data?.message}
+                onValueChange={next => {
+                  const option = models.find(item => item.model === next || item.id === next);
+                  const nextReasoning = preferredReasoningForModel(option, backend);
+                  if (teamDetail) {
+                    if (next !== model) memberModel.mutate({ model: next, reasoning: nextReasoning });
+                    return;
+                  }
+                  const nextServiceTier = serviceTierForModel(option, effectiveSettings.current.serviceTier);
+                  effectiveSettings.current = { ...effectiveSettings.current, model: next, reasoning: nextReasoning, serviceTier: nextServiceTier };
+                  setModel(next); setReasoning(nextReasoning); setServiceTier(nextServiceTier);
+                }} />
+              {reasoningSelectOptions.length > 1 && <SettingsSelect className="reasoning-select" variant="reasoning" ariaLabel="Reasoning effort" menuLabel="Reasoning effort" value={reasoning} options={reasoningSelectOptions} placeholder="Reasoning"
+                disabled={running || blocked || memberModel.isPending} onValueChange={next => {
+                  if (teamDetail) return memberModel.mutate({ model, reasoning: next });
+                  effectiveSettings.current = { ...effectiveSettings.current, reasoning: next };
+                  setReasoning(next);
+                }} />}
               {fastServiceTier && <button type="button" className={`service-tier-toggle ${fastMode ? "active" : ""}`} role="switch" aria-checked={fastMode} aria-label={`Fast 模式${fastMode ? "已开启" : "已关闭"}`} data-tooltip={`${fastServiceTier.name}：${fastServiceTier.description}`} disabled={running || blocked} onClick={() => { const next = fastMode ? null : fastServiceTier.id; effectiveSettings.current = { ...effectiveSettings.current, serviceTier: next }; setServiceTier(next); }}><Lightning size={16} weight={fastMode ? "fill" : "regular"} /></button>}
             </div>
             <div className="composer-actions">
@@ -509,6 +525,7 @@ export function Composer({ retryRef, errorTarget, threadId, project, models: sup
       {resolutionMessage?.startsWith("无法") && <ErrorNotice key={`resolution-${resolutionMessage}`} message={resolutionMessage} onDismiss={() => setResolutionMessage(null)} />}
       {feedback?.tone === "error" && <ErrorNotice key={`feedback-${feedback.text}`} message={feedback.text} onDismiss={() => setFeedback(null)} />}
       {skills.isError && trigger?.kind === "skill" && <ErrorNotice key={`skills-${skills.errorUpdatedAt}`} message={`Skills 加载失败：${skills.error.message}`} timestamp={skills.errorUpdatedAt} />}
+      {memberModel.error && <ErrorNotice key={`model-${memberModel.submittedAt}`} message={`模型设置保存失败：${memberModel.error.message}`} onDismiss={() => memberModel.reset()} />}
       {persistAccessMode.error && <ErrorNotice key={`access-${persistAccessMode.submittedAt}`} message={`权限设置保存失败：${persistAccessMode.error.message}`} onDismiss={() => persistAccessMode.reset()} />}
       {interrupt.error && <ErrorNotice key={`interrupt-${interrupt.submittedAt}`} message={`停止失败：${interrupt.error.message}`} onDismiss={() => interrupt.reset()} />}
     </>, errorTarget)}

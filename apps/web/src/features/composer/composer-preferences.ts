@@ -50,6 +50,11 @@ export function modelDefaultsForBackend(preferences: ModelDefaults & { backendDe
   return backend === "codex" ? preferences : preferences.backendDefaults?.[backend] ?? { defaultModel: null, defaultReasoning: null };
 }
 
+export function preferredReasoningForModel(model: ModelOption | undefined, backend: BackendId): string {
+  if (backend === "agy") return model?.defaultReasoning ?? "";
+  return model?.supportedReasoning.find((item) => item.effort === "high")?.effort ?? model?.defaultReasoning ?? "";
+}
+
 export function sessionCreationDefaults(preferences: ModelDefaults & { backendDefaults?: BackendDefaults }, models: ModelOption[], backend: BackendId = "codex"): { model?: string; reasoning?: string } {
   const defaults = modelDefaultsForBackend(preferences, backend);
   if (!defaults.defaultModel) return {};
