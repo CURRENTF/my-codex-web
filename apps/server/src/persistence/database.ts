@@ -2,7 +2,7 @@ import type { CostLedger } from "../services/token-cost.js";
 import Database from "better-sqlite3";
 import { mkdirSync, statSync } from "node:fs";
 import path from "node:path";
-import type { AccessMode, Preferences, Project, PromptSchedule, SessionSummary, TeamMessage } from "@codex-web/shared-types";
+import type { AccessMode, Preferences, Project, PromptSchedule, SessionSummary, TeamDelivery, TeamMessage } from "@codex-web/shared-types";
 
 const DEFAULT_PREFERENCES: Preferences = {
   sidebarMode: "recent",
@@ -90,16 +90,41 @@ export class Repositories {
   }
 
   teamHistory(id: string): TeamMessage[] {
-    const rows = this.db.prepare("SELECT message FROM team_messages WHERE team_id = ? ORDER BY rowid").all(id) as { message: string }[];
-    return rows.map(row => JSON.parse(row.message));
+    const rows = this.db.prepare("SELECT id, message FROM team_messages WHERE team_id = ? ORDER BY rowid").all(id) as { id: string; message: string }[];
+    const messages = new Map(rows.map(row => [row.id, JSON.parse(row.message) as TeamMessage]));
+    const deliveries = this.db.prepare(`SELECT message_id, thread_id AS threadId, client_id AS clientId, status
+      FROM team_deliveries WHERE team_id = ?`).all(id) as Array<TeamDelivery & { message_id: string }>;
+    for (const { message_id, ...delivery } of deliveries) {
+      const message = messages.get(message_id)!;
+      (message.deliveries ??= []).push(delivery);
+    }
+    return [...messages.values()];
   }
 
-  appendTeamMessage(team: SessionSummary, message: TeamMessage): boolean {
+  appendTeamMessage(team: SessionSummary, message: TeamMessage, recipients: string[]): boolean {
     return this.db.transaction(() => {
       const result = this.db.prepare("INSERT OR IGNORE INTO team_messages VALUES (?, ?, ?)").run(team.threadId, message.id, JSON.stringify(message));
-      if (result.changes) this.saveTeam(team);
+      if (result.changes) {
+        this.saveTeam(team);
+        const insert = this.db.prepare("INSERT INTO team_deliveries (team_id, message_id, thread_id, status) VALUES (?, ?, ?, 'queued')");
+        for (const recipient of recipients) insert.run(team.threadId, message.id, recipient);
+      }
       return !!result.changes;
     })();
+  }
+
+  setTeamDelivery(teamId: string, messages: TeamMessage[], delivery: TeamDelivery): void {
+    const update = this.db.prepare(`UPDATE team_deliveries SET client_id = ?, status = ?
+      WHERE team_id = ? AND message_id = ? AND thread_id = ?`);
+    this.db.transaction(() => {
+      for (const m of messages) update.run(delivery.clientId, delivery.status, teamId, m.id, delivery.threadId);
+    })();
+  }
+
+  // Restart never replays work. An in-flight write may already have reached the backend.
+  closePendingTeamDeliveries(): void {
+    this.db.exec(`UPDATE team_deliveries SET status = CASE status WHEN 'queued' THEN 'cancelled' ELSE 'unknown' END
+      WHERE status IN ('queued', 'sending')`);
   }
 
   removeTeam(id: string): void {
@@ -413,6 +438,11 @@ export class Repositories {
       CREATE TABLE IF NOT EXISTS team_messages (
         team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
         id TEXT NOT NULL, message TEXT NOT NULL, PRIMARY KEY(team_id, id)
+      );
+      CREATE TABLE IF NOT EXISTS team_deliveries (
+        team_id TEXT NOT NULL, message_id TEXT NOT NULL, thread_id TEXT NOT NULL,
+        client_id TEXT, status TEXT NOT NULL, PRIMARY KEY(team_id, message_id, thread_id),
+        FOREIGN KEY(team_id, message_id) REFERENCES team_messages(team_id, id) ON DELETE CASCADE
       );
       CREATE TABLE IF NOT EXISTS prompt_schedules (
         thread_id TEXT PRIMARY KEY REFERENCES project_sessions(thread_id) ON DELETE CASCADE,

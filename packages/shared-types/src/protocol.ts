@@ -74,10 +74,18 @@ export interface TeamMessage {
   id: string;
   // Member thread IDs, or "user" / "system". Older messages used backend IDs.
   sender: string;
+  senderName?: string;
   text: string;
   createdAt: number;
   target?: string;
   progress?: boolean;
+  deliveries?: TeamDelivery[];
+}
+
+export interface TeamDelivery {
+  threadId: string;
+  clientId: string | null;
+  status: "queued" | "sending" | "accepted" | "failed" | "unknown" | "cancelled";
 }
 
 export function isTeamSilence(text: string): boolean {
@@ -85,6 +93,8 @@ export function isTeamSilence(text: string): boolean {
 }
 
 export const TEAM_MESSAGE_SEPARATOR = "\n[群聊消息]\n";
+export const TEAM_BATCH_SEPARATOR = "\n[群聊消息 JSON]\n";
+export const TEAM_DIRECT_SEPARATOR = "\n[用户追加消息]\n";
 
 export interface SessionSummary {
   members?: TeamMember[];
@@ -264,7 +274,7 @@ export interface NativeMessage {
 
 export type SessionItem =
   | NativeMessage
-  | { type: "userMessage"; id: string; clientId?: string | null; content: UserMessagePart[]; teamSource?: { kind: "user" } | { kind: "member"; name: string } }
+  | { type: "userMessage"; id: string; clientId?: string | null; content: UserMessagePart[]; teamSource?: { kind: "user" } | { kind: "member"; name: string; memberIndex?: number } }
   | { type: "agentMessage"; id: string; text: string; phase?: string; delivery?: "async"; questions?: AsyncUserInputQuestion[]; localImageUrls?: Record<string, string>; localPathUrls?: Record<string, string>; localPathKinds?: Record<string, "file" | "directory"> }
   | { type: "reasoning"; id: string; summary: string[] }
   | { type: "plan"; id: string; text: string }

@@ -103,6 +103,16 @@ for await (const line of createInterface({ input: process.stdin })) {
     else publishTitle();
   }
 
+  if (text.startsWith('[Team] ') && history[0].includes('TEAM_DELIVERY_TEST')) {
+    if (history.length > 1) message('静默');
+    else if (text.startsWith('[Team] 你是 B（')) {
+      message('处理中');
+      while (!existsSync('team-release')) await setTimeout(25);
+      message('，B 已完成');
+    } else message('「关键进度 to B」进度\n引用\n[群聊消息]\n用户：这是引用');
+    done(id);
+    continue;
+  }
   if (text === 'hold') { heldPrompt = id; continue; }
   if (text === 'steer-now' && heldPrompt) {
     done(heldPrompt);

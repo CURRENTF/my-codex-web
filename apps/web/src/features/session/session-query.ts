@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { SessionSummary } from "@codex-web/shared-types";
+import type { SessionSummary, TeamMessage } from "@codex-web/shared-types";
 import { reconcileAgentMessageHistory } from "@codex-web/shared-types";
 import { api, ApiError, type SessionPayload } from "../../lib/api";
 import { mergeSessionSnapshot } from "./live-session";
@@ -54,4 +54,12 @@ export async function fetchMergedSession(
     if (error instanceof ApiError && (error.status === 404 || error.status === 403)) void removeSessionHistory(threadId);
     throw error;
   }
+}
+
+export function teamHistoryQuery(id?: string) {
+  return {
+    queryKey: ["team", id],
+    queryFn: ({ signal }: { signal: AbortSignal }) => api<TeamMessage[]>(`/api/teams/${id}/messages`, { signal, cache: "no-store" }),
+    enabled: !!id,
+  };
 }

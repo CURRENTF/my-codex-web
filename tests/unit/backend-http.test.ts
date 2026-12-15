@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { teamDetailTurns } from "../../apps/web/src/features/session/team-detail.js";
+import { userMessageTargets } from "../../apps/web/src/features/session/user-message-navigation.js";
 import { PiRpc } from "../../apps/server/src/backends/pi-rpc.js";
 import { BackendCatalog } from "../../apps/server/src/backends/backend-catalog.js";
 import { AgyProcess } from "../../apps/server/src/backends/agy-process.js";
@@ -217,4 +219,43 @@ it("serves /api/account/rate-limits for agy and reports unsupported for pi", asy
   const piResponse = await server.app.inject({ url: "/api/account/rate-limits?backend=pi", headers: headers() });
   expect(piResponse.statusCode).toBe(200);
   expect(piResponse.json()).toEqual({ status: "unsupported", limits: [] });
+});
+
+it("preserves a busy agy's answer and queued relays when a user steer fails, without turning quotes into user input", async () => {
+  const post = async (url: string, payload: object) => {
+    const response = await server.app.inject({ method: "POST", url, headers: headers(), payload: { ...payload, clientRequestId: randomUUID() } });
+    expect(response.statusCode, response.body).toBe(200);
+    return response.json();
+  };
+  const project = await post("/api/projects", { path: state.directory });
+  const team = await post(`/api/projects/${project.id}/teams`, {
+    title: "Team", members: ["A", "B"].map(name => ({ name, backend: "agy" })),
+  });
+  const b = team.members[1].threadId;
+  const url = `/api/teams/${team.threadId}/messages`;
+  const history = () => server.repositories.teamHistory(team.threadId);
+  const steer = vi.spyOn(server.adapter.agy!, "steerTurn").mockRejectedValueOnce(new Error("steer unavailable"));
+  try {
+    await post(url, { text: "TEAM_DELIVERY_TEST" });
+    await vi.waitFor(() => expect(history()).toHaveLength(3), { timeout: 5000 });
+    expect(steer).not.toHaveBeenCalled();
+    await post(url, { text: "@B 追加" });
+    await vi.waitFor(() => expect(history()[3]?.deliveries?.[0]?.status).toBe("failed"));
+    expect(steer).toHaveBeenCalledTimes(1);
+    expect(history().slice(1, 3).map(m => m.deliveries?.[0]?.status)).toEqual(["queued", "queued"]);
+  } finally {
+    steer.mockRestore();
+    await writeFile(path.join(state.directory, "team-release"), "");
+  }
+  await vi.waitFor(async () => {
+    const { thread } = (await server.app.inject({ url: `/api/sessions/${b}`, headers: headers() })).json();
+    expect(thread.turns[1]?.status).toBe("completed");
+    expect(thread.turns[1].items[0].content[0].text).toContain("当前剩余 5 次");
+    const messages = history();
+    expect(messages.filter(m => m.sender === b).map(m => m.text)).toEqual(["处理中，B 已完成"]);
+    expect(messages.slice(1, 3).map(m => m.deliveries?.[0]?.status)).toEqual(["accepted", "accepted"]);
+    const visible = teamDetailTurns(thread.turns, b, messages);
+    expect(userMessageTargets(visible, []).map(t => t.preview)).toEqual(["TEAM_DELIVERY_TEST"]);
+    expect(visible[1]!.items.filter(i => i.type === "userMessage")).toHaveLength(2);
+  }, { timeout: 5000 });
 });

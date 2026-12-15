@@ -150,7 +150,11 @@ export function registerSessionRoutes(app: FastifyInstance, { sessions, reposito
   app.post("/api/sessions/:threadId/interrupt", async (request) => {
     const { clientRequestId } = z.object({ clientRequestId: requestIdSchema }).parse(request.body);
     const threadId = idSchema.parse((request.params as { threadId: string }).threadId);
-    await once(request, clientRequestId, () => threadId.startsWith("team:") ? teams.stop(threadId) : sessions.interrupt(threadId));
+    await once(request, clientRequestId, () => {
+      if (threadId.startsWith("team:")) return teams.stop(threadId);
+      teams.cancelPending(threadId);
+      return sessions.interrupt(threadId);
+    });
     return { ok: true };
   });
   app.post("/api/sessions/:threadId/resolve-uncertain-turn", async (request) => {

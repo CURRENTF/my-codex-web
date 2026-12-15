@@ -18,7 +18,7 @@ export function pendingAsyncQuestionItems(turns: SessionTurn[], replyTexts: stri
   // cannot silently dismiss a newly asked question with the same title.
   for (const turn of turns.toReversed()) {
     for (const item of turn.items.toReversed()) {
-      if (item.type === "userMessage") {
+      if (item.type === "userMessage" && item.teamSource?.kind !== "member") {
         const text = item.content.filter((part) => part.type === "text").map((part) => part.text ?? "").join("\n");
         for (const title of answeredQuestionTitles(text)) answered.add(title);
       } else if (item.type === "agentMessage" && item.delivery === "async" && item.questions?.length) {

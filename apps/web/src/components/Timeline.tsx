@@ -12,6 +12,7 @@ import { useAppStore, type OptimisticUserMessage } from "../state/store";
 import { formatTurnCompletedAt, formatTurnDuration, groupTimelineItems, unconfirmedOptimisticUserMessages, type ActivityItem } from "../features/session/timeline-presentation";
 import { userMessageTargets, userMessageText, type UserMessageTarget } from "../features/session/user-message-navigation";
 import { AgentMessage, MarkdownMessage } from "./AgentMessage";
+import { memberTone, TeamMemberMark } from "./TeamMemberMark";
 import { UserMessageRail } from "./UserMessageRail";
 
 function TurnCopyButton({ text }: { text: string }) {
@@ -89,10 +90,14 @@ function UserMessageCopy({ text }: { text: string }) {
 
 function UserMessage({ item, cwd }: { item: Extract<CodexItem, { type: "userMessage" }>; cwd: string }) {
   const text = userMessageText(item);
-  if (item.teamSource?.kind === "member") return <details className="team-relay">
-    <summary><CaretRight size={13} /><strong>来自 {item.teamSource.name}</strong><span>{text}</span></summary>
-    <AgentMessage text={text} cwd={cwd} />
-  </details>;
+  if (item.teamSource?.kind === "member") {
+    const { name, memberIndex } = item.teamSource;
+    return <details className="team-relay" data-member-tone={memberIndex !== undefined ? memberTone(memberIndex) : undefined}>
+      <summary><CaretRight size={13} />{memberIndex !== undefined && <TeamMemberMark index={memberIndex} />}
+        <strong data-tooltip={name}>来自 {name}</strong><span className="team-relay-preview">{text}</span></summary>
+      <AgentMessage text={text} cwd={cwd} />
+    </details>;
+  }
   const attachments = item.content.flatMap<DisplayAttachment>((part, index) => {
     if (part.type === "image" || part.type === "localImage") {
       return [{ key: `${part.type}-${index}`, kind: "image", name: part.name ?? part.path?.split("/").at(-1) ?? "图片", url: part.displayUrl ?? part.url }];

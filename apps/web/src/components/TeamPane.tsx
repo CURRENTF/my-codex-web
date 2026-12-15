@@ -7,14 +7,15 @@ import {
   type SessionSummary, type TeamMember, type TeamMessage,
 } from "@codex-web/shared-types";
 import { MemberModelSettings } from "./TeamModelFields";
-import { fetchMergedSession } from "../features/session/session-query";
+import { memberTone, TeamMemberMark } from "./TeamMemberMark";
+import { fetchMergedSession, teamHistoryQuery } from "../features/session/session-query";
 import { api, newClientRequestId } from "../lib/api";
 import { useAppStore } from "../state/store";
 import { AgentMessage } from "./AgentMessage";
 import { StatusIcon, statusText } from "./StatusIcon";
 
-function MemberProgress({ member, selected, onOpen, replies }: {
-  member: TeamMember; selected: boolean; onOpen(id: string): void; replies: TeamMessage[];
+function MemberProgress({ member, index, selected, onOpen, replies }: {
+  member: TeamMember; index: number; selected: boolean; onOpen(id: string): void; replies: TeamMessage[];
 }) {
   const { threadId, backend } = member;
   const client = useQueryClient();
@@ -35,13 +36,15 @@ function MemberProgress({ member, selected, onOpen, replies }: {
   const silent = !replies.length && turn?.status === "completed" && last?.type === "agentMessage" && isTeamSilence(last.text);
   const status = query.error ? "加载失败" : state === "running" && action ? action
     : silent && (state === "idle" || state === "justFinished") ? "静默"
+    : replies.length && (state === "idle" || state === "justFinished") ? "已回复"
     : state === "idle" && turn?.status === "completed" ? "已完成" : statusText(state);
   const settingsLabel = `${label} 模型设置`;
-  return <div className="team-member">
+  return <div className="team-member" data-member-tone={memberTone(index)}>
     <button className="team-progress" aria-label={`查看 ${label} 工作进度`} aria-pressed={selected} onClick={() => onOpen(threadId)}>
-      <StatusIcon state={state} /><strong data-tooltip={label}>{label}</strong>
+      <TeamMemberMark index={index} /><strong data-tooltip={label}>{label}</strong>
       {label !== BACKEND_LABELS[backend] && <small className="session-backend-label">{BACKEND_LABELS[backend]}</small>}
-      <span>{status}</span>
+      {state !== "idle" && <StatusIcon state={state} size={14} />}
+      <span className="team-member-status">{status}</span>
       {!!live?.backgroundTaskCount && <small>{live.backgroundTaskCount} 个后台任务</small>}
       <CaretRight size={14} />
     </button>
@@ -70,7 +73,7 @@ export function TeamPane({ team, project, selectedId, onOpen }: {
   // Before named members, each backend could appear only once.
   const byId = (value: string) => members.find(m => m.threadId === value) ?? members.find(m => m.backend === value);
   const client = useQueryClient();
-  const history = useQuery({ queryKey: ["team", id], queryFn: ({ signal }) => api<TeamMessage[]>(`/api/teams/${id}/messages`, { signal, cache: "no-store" }) });
+  const history = useQuery(teamHistoryQuery(id));
   const messages = (history.data ?? []).filter(m => m.sender === "user" || m.sender === "system" || m.progress || !isTeamSilence(m.text));
   const replies = messages.slice(messages.findLastIndex(m => m.sender === "user") + 1).filter(m => !m.progress && m.sender !== "system");
   const draft = useAppStore(s => s.drafts[id] ?? "");
@@ -80,6 +83,8 @@ export function TeamPane({ team, project, selectedId, onOpen }: {
   const input = useRef<HTMLTextAreaElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
+  const automaticTop = useRef<number | null>(null);
+  const lastMessageId = messages.at(-1)?.id;
   useLayoutEffect(() => {
     const el = scroll.current;
     if (!el || !follow.current) return;
@@ -87,7 +92,9 @@ export function TeamPane({ team, project, selectedId, onOpen }: {
     // Keep the author and beginning of a long answer in view.
     if (latest?.classList.contains("team-message") && latest.clientHeight > el.clientHeight) latest.scrollIntoView({ block: "start" });
     else el.scrollTop = el.scrollHeight;
-  }, [history.data]);
+    // The scroll event for our own jump to a long answer isn't a reader opt-out.
+    automaticTop.current = el.scrollTop;
+  }, [lastMessageId]);
   const send = useMutation({
     mutationFn: (text: string) => api(`/api/teams/${id}/messages`, { method: "POST", body: JSON.stringify({ text, clientRequestId: newClientRequestId() }) }),
     onSuccess: (_, text) => {
@@ -107,6 +114,8 @@ export function TeamPane({ team, project, selectedId, onOpen }: {
       <span className="header-spacer" /><span className="header-status">{members.length + 1} 位成员</span></header>
     <div className="team-history" ref={scroll} onScroll={e => {
       const el = e.currentTarget;
+      if (el.scrollTop === automaticTop.current) return;
+      automaticTop.current = null;
       follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
     }}>
       {!history.isLoading && !history.data?.length && <div className="team-empty"><UsersThree size={28} /><strong>我、{members.map(teamMemberName).join("、")}</strong></div>}
@@ -115,18 +124,22 @@ export function TeamPane({ team, project, selectedId, onOpen }: {
         if (message.sender === "system") return <p className="team-notice" key={message.id}>{message.text}</p>;
         const member = byId(message.sender);
         if (!member) return null;
+        const index = members.indexOf(member);
+        const label = teamMemberName(member);
         const target = message.target && byId(message.target);
-        return <div className="team-message" id={`team-message-${message.id}`} key={message.id}>
-          <button onClick={() => onOpen(member.threadId)}><strong data-tooltip={teamMemberName(member)}>{teamMemberName(member)}</strong>
-            {message.progress && <span>关键进度{target && ` · @${teamMemberName(target)}`}</span>}
-            <time>{new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time><CaretRight size={12} />
+        return <div className="team-message" id={`team-message-${message.id}`} key={message.id} data-member-tone={memberTone(index)}>
+          <button className="team-author" onClick={() => onOpen(member.threadId)}>
+            <TeamMemberMark index={index} />
+            <strong data-tooltip={label}>{label}</strong><CaretRight size={14} />
+            {message.progress && <span className="team-update">关键进度{target && ` · @${teamMemberName(target)}`}</span>}
+            <time>{new Date(message.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
           </button>
           <AgentMessage text={message.text} cwd={team.cwd} />
         </div>;
       })}
     </div>
     <div className="composer-wrap">
-      <div className="team-activity">{members.map(member => <MemberProgress key={member.threadId} member={member}
+      <div className="team-activity">{members.map((member, index) => <MemberProgress key={member.threadId} member={member} index={index}
         replies={replies.filter(m => byId(m.sender) === member)} selected={selectedId === member.threadId} onOpen={onOpen} />)}</div>
       <div className="composer">
         {error && <p className="dialog-error" role="alert">{error.message}</p>}
@@ -138,7 +151,7 @@ export function TeamPane({ team, project, selectedId, onOpen }: {
             }
           }} />
         <div className="composer-toolbar">
-          <div className="team-mentions">{members.map(m => <button key={m.threadId} className="team-mention" data-tooltip={teamMemberName(m)} onClick={() => {
+          <div className="team-mentions">{members.map((m, index) => <button key={m.threadId} className="team-mention" data-member-tone={memberTone(index)} data-tooltip={teamMemberName(m)} onClick={() => {
             const previous = teamMention(members, draft);
             const content = previous ? draft.slice(teamMemberName(previous).length + 1).replace(/^[\s，,：:]+/, "") : draft;
             setDraft(id, `@${teamMemberName(m)} ${content}`);
