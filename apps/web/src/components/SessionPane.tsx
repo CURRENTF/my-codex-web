@@ -42,8 +42,8 @@ type PendingFork = Omit<ForkRequest, "inheritGoal"> & {
   settle(completed: boolean): void;
 };
 
-export function SessionPane({ threadId, project, projects, models, sessions = [], sideChat = false, teamDetail = false, linkedSideChatActive = false, fullAccessNoticeSeen = true, onAcknowledgeFullAccess, onComposerReady, onOpenThread, onChangeBackend, onOpenSideChat, onCloseSideChat, onArchived }: {
-  threadId: string; project: Project; projects: Project[]; models: ModelOption[]; sessions?: SessionSummary[]; sideChat?: boolean; teamDetail?: boolean;
+export function SessionPane({ threadId, project, projects, models, sessions = [], sideChat = false, teamDetail = false, memberName, linkedSideChatActive = false, fullAccessNoticeSeen = true, onAcknowledgeFullAccess, onComposerReady, onOpenThread, onChangeBackend, onOpenSideChat, onCloseSideChat, onArchived }: {
+  threadId: string; project: Project; projects: Project[]; models: ModelOption[]; sessions?: SessionSummary[]; sideChat?: boolean; teamDetail?: boolean; memberName?: string;
   linkedSideChatActive?: boolean; fullAccessNoticeSeen?: boolean; onAcknowledgeFullAccess?(): void;
   onComposerReady?(element: HTMLTextAreaElement | null): void;
   onChangeBackend?(backend: BackendId): Promise<void>;
@@ -66,7 +66,7 @@ export function SessionPane({ threadId, project, projects, models, sessions = []
   const runtime = liveRuntime ?? payload?.runtime;
   const state: RuntimeState = connectionUnavailable ? "disconnected" : runtime?.state ?? "idle";
   const composerState = codexFeatures && !codexAvailable ? "disconnected" : state;
-  const sideTitle = teamDetail ? "工作详情" : "Side Chat";
+  const sideTitle = teamDetail ? (memberName && memberName !== BACKEND_LABELS[backend] ? `工作详情 · ${memberName}` : "工作详情") : "Side Chat";
   const title = sideChat ? sideTitle : payload?.thread.name || payload?.thread.preview || "Session";
   const closeLabel = teamDetail ? "收起工作详情" : "关闭 Side Chat";
   const [errorTarget, setErrorTarget] = useState<HTMLDivElement | null>(null);

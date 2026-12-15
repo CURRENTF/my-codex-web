@@ -1,4 +1,8 @@
-import { BACKEND_LABELS, resolveAgyModel, type BackendId, type ModelOption, type Project, type SessionSettings } from "@codex-web/shared-types";
+import { useState } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { api, newClientRequestId } from "../lib/api";
+import { upsertCachedSessionSummary } from "../features/session/session-summary-cache";
+import { BACKEND_LABELS, resolveAgyModel, teamMemberName, type TeamMember, type SessionSummary, type BackendId, type ModelOption, type Project, type SessionSettings } from "@codex-web/shared-types";
 import { modelDefaultsForBackend, preferredReasoningForModel, useComposerPreferences } from "../features/composer/composer-preferences";
 import { type TeamModel, useTeamModel } from "../features/composer/team-model";
 import { useBackendCatalog } from "../lib/backend-catalog";
@@ -42,14 +46,32 @@ export function TeamModelFields({ backend, models, value, disabled, onChange, re
   </div>;
 }
 
-export function MemberModelSettings({ threadId, backend, settings }: {
-  threadId: string; backend: BackendId; settings: SessionSettings;
+export function MemberModelSettings({ member, settings }: {
+  member: TeamMember; settings: SessionSettings;
 }) {
+  const { backend, threadId } = member;
+  const [name, setName] = useState(teamMemberName(member));
+  const client = useQueryClient();
+  const rename = useMutation({
+    mutationFn: () => api<SessionSummary>(`/api/teams/members/${threadId}/name`, {
+      method: "PATCH", body: JSON.stringify({ name: name.trim(), clientRequestId: newClientRequestId() }),
+    }),
+    onSuccess: team => upsertCachedSessionSummary(client, team),
+  });
   const catalog = useBackendCatalog(backend);
   const save = useTeamModel(threadId);
   const models = catalog.data?.models ?? [];
   const error = save.error?.message ?? catalog.error?.message ?? catalog.data?.message;
   return <>
+    <form className="team-rename" onSubmit={e => {
+      e.preventDefault();
+      if (name.trim() && name.trim() !== teamMemberName(member)) rename.mutate();
+    }}>
+      <input className="team-input" aria-label="群内名称" maxLength={200} value={name} disabled={rename.isPending}
+        onChange={e => { setName(e.target.value); rename.reset(); }} />
+      {name.trim() !== teamMemberName(member) && <button className="button secondary" disabled={!name.trim() || rename.isPending}>保存名称</button>}
+    </form>
+    {rename.error && <p className="dialog-error" role="alert">{rename.error.message}</p>}
     <div className="team-model-heading"><strong>{BACKEND_LABELS[backend]}</strong>
       <span role="status">{save.isPending ? "保存中…" : save.isSuccess ? "已保存，下轮生效" : "下轮生效"}</span>
     </div>

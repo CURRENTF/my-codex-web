@@ -41,13 +41,42 @@ export interface Project {
   available: boolean;
 }
 
-export interface TeamMember { backend: BackendId; threadId: string }
+export interface TeamMember {
+  backend: BackendId;
+  threadId: string;
+  name?: string;
+  sourceThreadId?: string;
+  forkTurnId?: string;
+}
+
+export function teamMemberName(member: TeamMember): string {
+  return member.name || BACKEND_LABELS[member.backend];
+}
+
+export function teamMention(members: TeamMember[], text: string) {
+  if (!text.startsWith("@")) return undefined;
+  const input = text.slice(1).toLowerCase();
+  // Titles can contain spaces or share a prefix. Prefer the longest complete name.
+  return members.filter(m => {
+    const name = teamMemberName(m).toLowerCase();
+    return input.startsWith(name) && (!input[name.length] || /[\s，,：:]/.test(input[name.length]!));
+  }).sort((a, b) => teamMemberName(b).length - teamMemberName(a).length)[0];
+}
+
+export function teamMemberNameError(names: string[]) {
+  const trimmed = names.map(name => name.trim().toLowerCase());
+  if (trimmed.some(name => !name)) return "请填写群内名称";
+  if (trimmed.some(name => name.startsWith("@") || /[\r\n」]/.test(name))) return "群内名称不能以 @ 开头，也不能包含换行或右引号 」";
+  if (new Set(trimmed).size !== trimmed.length) return "群内成员名不能重复";
+}
+
 export interface TeamMessage {
   id: string;
-  sender: BackendId | "user" | "system";
+  // Member thread IDs, or "user" / "system". Older messages used backend IDs.
+  sender: string;
   text: string;
   createdAt: number;
-  target?: BackendId;
+  target?: string;
   progress?: boolean;
 }
 

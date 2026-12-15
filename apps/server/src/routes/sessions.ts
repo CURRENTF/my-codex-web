@@ -22,10 +22,16 @@ export function registerSessionRoutes(app: FastifyInstance, { sessions, reposito
     const projectId = idSchema.parse((request.params as { projectId: string }).projectId);
     const body = z.object({
       title: z.string().trim().min(1).max(200), clientRequestId: requestIdSchema,
-      members: z.array(settingsSchema.extend({ backend: z.enum(BACKEND_IDS) })).min(2).max(3)
-        .refine(members => new Set(members.map(m => m.backend)).size === members.length),
+      members: z.array(settingsSchema.extend({
+        backend: z.enum(BACKEND_IDS), name: z.string().trim().min(1).max(200).optional(), sourceThreadId: idSchema.optional(),
+      })).min(2),
     }).parse(request.body);
     return once(request, body.clientRequestId, () => teams.create(projectId, body.title, body.members));
+  });
+  app.patch("/api/teams/members/:threadId/name", async request => {
+    const threadId = idSchema.parse((request.params as { threadId: string }).threadId);
+    const { name, clientRequestId } = z.object({ name: z.string().trim().min(1).max(200), clientRequestId: requestIdSchema }).parse(request.body);
+    return once(request, clientRequestId, () => teams.renameMember(threadId, name));
   });
   app.patch("/api/teams/members/:threadId/model", async request => {
     const threadId = idSchema.parse((request.params as { threadId: string }).threadId);

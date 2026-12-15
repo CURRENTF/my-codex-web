@@ -439,7 +439,7 @@ export class SessionService extends EventEmitter {
     });
   }
 
-  async fork(threadId: string, lastTurnId: string | null, inheritGoal: boolean, clientRequestId: string, empty = false, prefill?: string) {
+  async fork(threadId: string, boundary: string | null | { latestCompletedInProject: string }, inheritGoal: boolean, clientRequestId: string, empty = false, prefill?: string) {
     const backend = sessionBackend(threadId);
     if (backend === "pi") throw Object.assign(new Error("pi 暂不支持 Fork"), { statusCode: 400 });
     this.assertPersistentSession(threadId, "Fork");
@@ -448,14 +448,23 @@ export class SessionService extends EventEmitter {
       this.recovery.assertSessionReconciled(threadId, "Fork");
       const mapping = this.requireMapping(threadId);
       if (mapping.project_id !== sourceProjectId) throw new Error("Session Project changed while forking; retry the operation");
+      const teamFork = boundary !== null && typeof boundary === "object";
+      if (teamFork && (mapping.hidden || mapping.project_id !== boundary.latestCompletedInProject)) {
+        throw new ForkBoundaryError("只能从当前项目中的可见 Session 创建群聊成员");
+      }
+      let lastTurnId = teamFork ? null : boundary;
       const current = await this.sessionSettings.ensureSessionSettings(threadId);
       const settings = backend === "agy" ? { ...current, backend } : current;
       const project = this.requireAvailableProject(mapping.project_id);
-      const cwd = mapping.cwd_snapshot ?? project.canonicalPath;
+      const cwd = teamFork ? project.canonicalPath : mapping.cwd_snapshot ?? project.canonicalPath;
       if (empty && lastTurnId !== null) throw new ForkBoundaryError("An empty Fork cannot include a Turn boundary");
       let expectedTurnIds: string[] = [];
       if (!empty) {
         const source = await this.readSessionUnlocked(threadId);
+        if (teamFork) {
+          lastTurnId = source.thread.turns.findLast(turn => turn.status === "completed")?.id ?? null;
+          if (!lastTurnId) throw new ForkBoundaryError(`「${source.thread.name || source.thread.preview || "Session"}」暂无已完成的对话轮次，无法 Fork`);
+        }
         assertValidForkBoundary(source.thread.turns, lastTurnId);
         const boundaryIndex = source.thread.turns.findIndex((turn) => turn.id === lastTurnId);
         expectedTurnIds = source.thread.turns.slice(0, boundaryIndex + 1).map((turn) => turn.id);
