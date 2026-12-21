@@ -104,6 +104,55 @@ test("shows a visible Markdown heading hierarchy with the base reset", async ({ 
   expect(headings[4]?.fontSize).toBe(paragraphFontSize);
 });
 
+test.describe("touch input sizing", () => {
+  test.use({ hasTouch: true });
+
+  test("keeps team dialog fields and search at Safari's focus threshold", async ({ page }) => {
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.setContent(`
+      <label class="search-field"><input></label>
+      <div class="team-dialog">
+        <label class="field-label">项目<select><option>my-codex-web</option></select></label>
+        <label class="field-label">群聊名称<input></label>
+        <input class="team-input" aria-label="群内名称">
+        <input class="team-input" type="search">
+      </div>
+    `);
+    await page.addStyleTag({ content: sourceStyles });
+    for (const field of await page.locator("input, select").all()) {
+      await expect(field).toHaveCSS("font-size", "16px");
+      await field.focus();
+      await expect(field).toHaveCSS("font-size", "16px");
+    }
+    await expect(page.getByLabel("群聊名称")).toHaveCSS("line-height", "18px");
+    await expect(page.getByLabel("群内名称")).toHaveCSS("line-height", "18px");
+  });
+
+  test("keeps the compact message layout and a 16px focus size for iPhone Safari", async ({ page }) => {
+    await page.setContent('<div class="composer" style="margin: 0 8px"><textarea rows="2" placeholder="输入消息；可粘贴图片或添加文件，$ 调用 Skill，/ 执行命令"></textarea></div>');
+    await page.addStyleTag({ content: sourceStyles });
+    const textarea = page.locator(".composer textarea");
+
+    // These messages fit two lines at 13px but need three at an unadjusted 16px.
+    for (const { width, height, characters } of [
+      { width: 393, height: 852, characters: 50 },
+      { width: 852, height: 393, characters: 120 },
+    ]) {
+      await page.setViewportSize({ width, height });
+      await expect(textarea).toHaveCSS("font-size", "16px");
+      const hint = await textarea.evaluate((node) => getComputedStyle(node, "::placeholder").fontSize);
+      expect(hint).toBe("12px");
+      await textarea.tap();
+      await expect(textarea).toHaveCSS("font-size", "16px");
+      await expect(textarea).toHaveCSS("height", "64px");
+      await textarea.fill("测".repeat(characters));
+      expect(await textarea.evaluate((node) => node.scrollHeight)).toBe(64);
+      await textarea.clear();
+      await textarea.blur();
+    }
+  });
+});
+
 test("lets the Composer grow with a long prompt but caps it at half the viewport", async ({ page }) => {
   await page.setViewportSize({ width: 560, height: 720 });
   await page.setContent('<div class="composer"><textarea rows="2"></textarea></div>');

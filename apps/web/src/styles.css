@@ -1411,6 +1411,18 @@ code, pre { font-family: var(--mono); }
 .team-mentions { display: flex; min-width: 0; overflow-x: auto; }
 .team-mention { flex: none; max-width: min(150px, 26cqw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--member-color); font-size: 12px; border-radius: 6px; padding: 4px 6px; }
 
+/* Safari zooms on focus below 16px. Match the compact glyph widths without scaling the controls. */
+@media screen and (pointer: coarse) {
+  :root :is(input:not([type="checkbox"], [type="radio"], [type="file"]), textarea, select) {
+    font-size: 16px;
+    font-size-adjust: ic-width calc(var(--field-glyph-width, 13) / 16);
+    line-height: calc(var(--field-glyph-width, 13) * 1.5px);
+  }
+  .field-label, .team-input, .schedule-minute-input, .code-filter { --field-glyph-width: 12; }
+  .password-field, .code-login { --field-glyph-width: 14; }
+  .composer textarea::placeholder { font-size: 12px; font-size-adjust: none; }
+}
+
 .side-chat-print { display: none; }
 @media print {
   html:has(.side-chat-print), body:has(> .side-chat-print) { height: auto; overflow: visible; background: white; color-scheme: light; }
