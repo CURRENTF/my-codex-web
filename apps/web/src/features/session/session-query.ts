@@ -22,6 +22,11 @@ export async function fetchMergedSession(
   if (cached) {
     params.set("prefixCount", String(cached.sync.prefixCount));
     params.set("prefixHash", cached.sync.prefixHash);
+    const prefix = cached.sync.itemPrefix;
+    if (prefix) {
+      params.set("itemCount", String(prefix.count));
+      params.set("itemHash", prefix.hash);
+    }
   }
   try {
     const response = await api<SessionPayload & { sync?: SessionSync }>(`/api/sessions/${threadId}?${params}`, { signal, cache: "no-store" });

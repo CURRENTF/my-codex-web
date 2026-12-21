@@ -11,7 +11,7 @@ export function snapshotHasClientUserMessage(snapshot: SessionSnapshot, turnId: 
   )) ?? false;
 }
 
-function terminalizeSnapshotItem(item: SnapshotItem, turnStatus: SnapshotTurn["status"]): SnapshotItem {
+export function terminalizeSnapshotItem(item: SnapshotItem, turnStatus: SnapshotTurn["status"]): SnapshotItem {
   if (turnStatus === "inProgress" || !("status" in item) || item.status !== "inProgress") return item;
   return { ...item, status: turnStatus === "completed" ? "completed" : turnStatus };
 }
@@ -100,22 +100,29 @@ function commonItemPairs(primary: SnapshotItem[], supplemental: SnapshotItem[]):
   const supplementalIdentities = new Set(supplemental.map(snapshotItemIdentity));
   const sharedIdentities = new Set(primary.map(snapshotItemIdentity).filter((identity) => supplementalIdentities.has(identity)));
   const left = occurrenceKeys(primary, sharedIdentities); const right = occurrenceKeys(supplemental, sharedIdentities);
-  const lengths = Array.from({ length: left.length + 1 }, () => Array<number>(right.length + 1).fill(0));
-  for (let leftIndex = left.length - 1; leftIndex >= 0; leftIndex -= 1) {
-    for (let rightIndex = right.length - 1; rightIndex >= 0; rightIndex -= 1) {
-      lengths[leftIndex]![rightIndex] = left[leftIndex] === right[rightIndex]
-        ? lengths[leftIndex + 1]![rightIndex + 1]! + 1
-        : Math.max(lengths[leftIndex + 1]![rightIndex]!, lengths[leftIndex]![rightIndex + 1]!);
+  // Each key occurs once on each side (duplicates have occurrence numbers).
+  // An increasing subsequence of right-hand positions is therefore an LCS.
+  // Prefer the smaller right position on ties, as in the original skip-left walk.
+  const rightIndex = new Map(right.map((key, index) => [key, index]));
+  const tails: number[] = [];
+  const previous: number[] = [];
+  const matches: Array<[number, number]> = [];
+  for (const [i, key] of left.entries()) {
+    const j = rightIndex.get(key);
+    if (j === undefined) continue;
+    let low = 0; let high = tails.length;
+    while (low < high) {
+      const mid = (low + high) >>> 1;
+      if (matches[tails[mid]!]![1] < j) low = mid + 1;
+      else high = mid;
     }
+    previous.push(tails[low - 1] ?? -1);
+    tails[low] = matches.length;
+    matches.push([i, j]);
   }
   const pairs: Array<[number, number]> = [];
-  let leftIndex = 0; let rightIndex = 0;
-  while (leftIndex < left.length && rightIndex < right.length) {
-    if (left[leftIndex] === right[rightIndex]) { pairs.push([leftIndex, rightIndex]); leftIndex += 1; rightIndex += 1; }
-    else if (lengths[leftIndex + 1]![rightIndex]! >= lengths[leftIndex]![rightIndex + 1]!) leftIndex += 1;
-    else rightIndex += 1;
-  }
-  return pairs;
+  for (let i = tails.at(-1) ?? -1; i >= 0; i = previous[i]!) pairs.push(matches[i]!);
+  return pairs.reverse();
 }
 
 function itemRichness(item: SnapshotItem): number {
@@ -126,7 +133,7 @@ function itemRichness(item: SnapshotItem): number {
   return JSON.stringify(item).length;
 }
 
-function richerItem(primary: SnapshotItem, supplemental: SnapshotItem): SnapshotItem {
+export function richerItem(primary: SnapshotItem, supplemental: SnapshotItem): SnapshotItem {
   if (primary.type === "commandExecution" && supplemental.type === "commandExecution") {
     return mergeCommandExecution(supplemental, primary);
   }

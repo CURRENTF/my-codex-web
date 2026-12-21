@@ -1,4 +1,5 @@
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { gunzipSync } from "node:zlib";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -159,6 +160,9 @@ it("creates and continues Pi through HTTP with Codex unavailable, without inheri
   expect(prompt.statusCode, prompt.body).toBe(200);
   const after = await server.app.inject({ url: `/api/sessions/${id}`, headers: headers() });
   expect(after.json().runtime.state).not.toBe("running"); expect(after.json().thread.turns[0].status).toBe("completed");
+  const compressed = await server.app.inject({ url: `/api/sessions/${id}?sync=1`, headers: { ...headers(), "accept-encoding": "gzip, br" } });
+  expect(compressed.headers["content-encoding"]).toBe("gzip");
+  expect(JSON.parse(gunzipSync(compressed.rawPayload).toString()).thread.turns).toEqual(after.json().thread.turns);
   const permissions = await server.app.inject({ method: "PATCH", url: `/api/sessions/${id}/settings`, headers: headers(), payload: { accessMode: "readOnly", clientRequestId: randomUUID() } });
   expect(permissions.statusCode).toBe(400);
   const invalidBackend = await server.app.inject({ method: "POST", url: `/api/projects/${project.id}/sessions`, headers: headers(), payload: { backend: "other", clientRequestId: randomUUID() } });

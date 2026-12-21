@@ -6,6 +6,8 @@ export interface SessionSync {
   retainedCount: number;
   prefixCount: number;
   prefixHash: string;
+  itemPrefix?: { count: number; hash: string };
+  retainedItems?: number;
 }
 export interface CachedSession { id: string; payload: SessionPayload; sync: SessionSync; touchedAt: number; bytes: number }
 const MAX_ENTRIES = 20;
@@ -78,7 +80,8 @@ export async function readSessionHistory(id: string): Promise<CachedSession | un
   });
 }
 export async function writeSessionHistory(id: string, payload: SessionPayload, sync: SessionSync): Promise<void> {
-  const bytes = JSON.stringify(payload).length * 2;
+  // Budget the UTF-8 payload. Long command logs are predominantly ASCII.
+  const bytes = new Blob([JSON.stringify(payload)]).size;
   if (bytes > MAX_BYTES) return;
   lastWrite = Math.max(Date.now(), lastWrite + 1);
   const entry = { id, payload, sync, touchedAt: lastWrite, bytes };
@@ -119,5 +122,15 @@ export async function removeSessionHistory(id: string): Promise<void> {
 export function reconstructSession(response: SessionPayload & { sync: SessionSync }, cached?: CachedSession): SessionPayload {
   const { sync, ...payload } = response;
   if (sync.retainedCount && (!cached || sync.retainedCount !== cached.sync.prefixCount || sync.retainedCount > cached.payload.thread.turns.length)) throw new Error("Session cache prefix is unavailable");
-  return { ...payload, thread: { ...payload.thread, turns: [...(cached?.payload.thread.turns.slice(0, sync.retainedCount) ?? []), ...payload.thread.turns] } };
+  const turns = [...payload.thread.turns];
+  if (sync.retainedItems) {
+    const saved = cached?.payload.thread.turns[sync.retainedCount];
+    const first = turns[0];
+    if (!saved || !first || saved.id !== first.id || cached?.sync.prefixCount !== sync.retainedCount
+      || cached.sync.itemPrefix?.count !== sync.retainedItems || saved.items.length < sync.retainedItems) {
+      throw new Error("Session cache item prefix is unavailable");
+    }
+    turns[0] = { ...first, items: [...saved.items.slice(0, sync.retainedItems), ...first.items] };
+  }
+  return { ...payload, thread: { ...payload.thread, turns: [...(cached?.payload.thread.turns.slice(0, sync.retainedCount) ?? []), ...turns] } };
 }

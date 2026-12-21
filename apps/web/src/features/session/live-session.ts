@@ -49,19 +49,22 @@ function upsertTurn(turns: CodexTurn[], incoming: CodexTurn): CodexTurn[] {
   const next = [...turns];
   // Repair duplicates already cached before a corrected server snapshot arrives.
   const items: CodexItem[] = [];
-  for (const item of current.items) {
-    const itemIndex = itemSnapshotIndex(items, item);
-    if (itemIndex < 0) items.push(item);
-    else items[itemIndex] = mergeItemSnapshot(items[itemIndex]!, item);
+  const byId = new Map<string, number>();
+  const byClient = new Map<string, number>();
+  function add(item: CodexItem, preserveProgress: boolean) {
+    const clientId = item.type === "userMessage" ? item.clientId : null;
+    const index = byId.get(item.id) ?? (clientId ? byClient.get(clientId) : undefined) ?? items.length;
+    const previous = items[index];
+    const merged = previous ? mergeItemSnapshot(previous, item, preserveProgress) : item;
+    if (previous && previous.id !== merged.id) byId.delete(previous.id);
+    if (previous?.type === "userMessage" && previous.clientId) byClient.delete(previous.clientId);
+    items[index] = merged;
+    byId.set(merged.id, index);
+    if (merged.type === "userMessage" && merged.clientId) byClient.set(merged.clientId, index);
   }
+  for (const item of current.items) add(item, false);
   const incomingRegressesTerminalTurn = current.status !== "inProgress" && incoming.status === "inProgress";
-  for (const item of incoming.items) {
-    const itemIndex = itemSnapshotIndex(items, item);
-    if (itemIndex < 0) items.push(item);
-    else {
-      items[itemIndex] = mergeItemSnapshot(items[itemIndex]!, item, incomingRegressesTerminalTurn);
-    }
-  }
+  for (const item of incoming.items) add(item, incomingRegressesTerminalTurn);
   const errors = mergeTurnErrors(current.errors, incoming.errors);
   next[index] = terminalizeTurn({
     ...current,

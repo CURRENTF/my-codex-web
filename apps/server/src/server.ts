@@ -9,6 +9,8 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import { existsSync, mkdirSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import path from "node:path";
+import { promisify } from "node:util";
+import { gzip } from "node:zlib";
 import Fastify from "fastify";
 import type { FastifyReply } from "fastify";
 import cookie from "@fastify/cookie";
@@ -44,6 +46,8 @@ import { registerProjectRoutes } from "./routes/projects.js";
 import { TeamService } from "./services/team-service.js";
 import { registerSessionRoutes } from "./routes/sessions.js";
 import { registerSideChatRoutes } from "./routes/side-chats.js";
+
+const compress = promisify(gzip);
 
 function secureEqual(left: string | undefined, right: string): boolean {
   if (!left) return false;
@@ -237,6 +241,20 @@ export async function createServer() {
     reply.header("x-frame-options", htmlPreview ? "SAMEORIGIN" : "DENY");
     reply.header("x-content-type-options", "nosniff");
     reply.header("referrer-policy", "no-referrer");
+    // Compress history before it crosses the remote SSH tunnel.
+    if (request.routeOptions.url === "/api/sessions/:threadId" && reply.statusCode === 200
+      && typeof payload === "string" && payload.length >= 1024 && !reply.hasHeader("content-encoding")) {
+      reply.header("vary", "Accept-Encoding");
+      const acceptsGzip = request.headers["accept-encoding"]?.split(",").some((entry) => {
+        const [name, quality] = entry.trim().toLowerCase().split(/\s*;\s*q\s*=\s*/);
+        return name === "gzip" && (quality === undefined || Number(quality) > 0);
+      });
+      if (acceptsGzip) {
+        const body = await compress(payload, { level: 1 });
+        reply.header("content-encoding", "gzip");
+        return body;
+      }
+    }
     return payload;
   });
 

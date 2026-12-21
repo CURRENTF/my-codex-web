@@ -63,10 +63,14 @@ export function registerSessionRoutes(app: FastifyInstance, { sessions, reposito
   });
   app.get("/api/sessions/:threadId/cost", async (request) => sessions.readSessionCost(idSchema.parse((request.params as { threadId: string }).threadId)));
   app.get("/api/sessions/:threadId", async (request, reply) => {
-    const query = z.object({ sync: z.literal("1").optional(), prefixCount: z.coerce.number().int().min(0).max(1_000_000).default(0), prefixHash: z.string().max(64).default("") }).parse(request.query);
+    const count = z.coerce.number().int().min(0).max(1_000_000).default(0);
+    const hash = z.string().max(64).default("");
+    const query = z.object({
+      sync: z.literal("1").optional(), prefixCount: count, prefixHash: hash, itemCount: count, itemHash: hash,
+    }).parse(request.query);
     const payload = await sessions.readSession(idSchema.parse((request.params as { threadId: string }).threadId));
     reply.header("Cache-Control", "no-store");
-    return query.sync ? sessionSyncResponse(payload, query.prefixCount, query.prefixHash) : payload;
+    return query.sync ? sessionSyncResponse(payload, query.prefixCount, query.prefixHash, query.itemCount, query.itemHash) : payload;
   });
   app.post("/api/sessions/:threadId/viewed", async (request) => {
     const threadId = idSchema.parse((request.params as { threadId: string }).threadId);

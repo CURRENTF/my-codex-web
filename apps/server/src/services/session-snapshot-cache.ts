@@ -4,7 +4,7 @@ import type { ProjectSessionRow, Repositories } from "../persistence/database.js
 import type { ThreadRuntimeRegistry } from "./runtime-registry.js";
 import { ActiveTurnIdentityError, isUnmaterializedSessionReadError } from "./session-errors.js";
 import {
-  mergeCommandExecution, mergeSessionSnapshot, mergeSnapshotItems, terminalizeSessionSnapshot, terminalizeSnapshotTurn,
+  mergeSessionSnapshot, mergeSnapshotItems, richerItem, terminalizeSessionSnapshot, terminalizeSnapshotItem, terminalizeSnapshotTurn,
   type SessionSnapshot, type SnapshotItem, type SnapshotTurn,
 } from "./session-snapshot.js";
 
@@ -210,23 +210,27 @@ export class SessionSnapshotCache {
   private upsertSnapshotItem(threadId: string, turnId: string, item: SnapshotItem): void {
     const snapshot = this.sessionSnapshots.get(threadId);
     if (!snapshot) return;
-    const turn = snapshot.turns.find((candidate) => candidate.id === turnId);
+    const turnIndex = snapshot.turns.findIndex((candidate) => candidate.id === turnId);
+    const turn = snapshot.turns[turnIndex];
     if (!turn) return;
+    // This is already a copy of the live list. Only independent snapshots need
+    // sequence alignment. Keep the same overlap and late-completion handling.
     const items = [...turn.items];
     let index = items.findIndex((candidate) => candidate.id === item.id);
     if (index < 0 && item.type === "userMessage" && item.clientId) {
-      index = items.findIndex((candidate) => candidate.type === "userMessage" && candidate.clientId === item.clientId);
+      const clientId = item.clientId;
+      index = items.findIndex((candidate) => candidate.type === "userMessage" && candidate.clientId === clientId);
     }
-    if (index < 0) items.push(item);
-    else {
-      const current = items[index]!;
-      items[index] = current.type === "commandExecution" && item.type === "commandExecution"
-        ? mergeCommandExecution(current, item)
-        : current.type === "agentMessage" && item.type === "agentMessage"
-          ? { ...current, ...item, text: mergeStreamingText(current.text, item.text) }
-          : item;
+    const current = items[index];
+    if (current?.type === "agentMessage" && item.type === "agentMessage") {
+      item = { ...current, ...item, text: mergeStreamingText(current.text, item.text) };
+    } else if (current && item.type !== "plan") {
+      item = richerItem(item, current);
     }
-    this.upsertSnapshotTurn(threadId, { ...turn, items });
+    items[index < 0 ? items.length : index] = terminalizeSnapshotItem(item, turn.status);
+    const turns = [...snapshot.turns];
+    turns[turnIndex] = { ...turn, items };
+    this.sessionSnapshots.set(threadId, { ...snapshot, turns, updatedAt: Math.floor(Date.now() / 1_000) });
   }
 
   private appendSnapshotCommandDelta(threadId: string, turnId: string, itemId: string, delta: string): void {

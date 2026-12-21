@@ -58,6 +58,34 @@ describe("persistent session history", () => {
     const changed = payload("merge", "rewritten");
     expect(cache.reconstructSession(sessionSyncResponse(changed, first.sync.prefixCount, first.sync.prefixHash), cached)).toEqual(changed);
   });
+  it("rebuilds active and completed turns without losing late edits or reusing reordered items", async () => {
+    const cache = await import("../../apps/web/src/features/session/session-history-cache");
+    const data = payload("stream");
+    const active = data.thread.turns[0]!;
+    active.status = "inProgress";
+    active.items.push({ type: "reasoning", id: "tool", summary: ["one"] }, { type: "agentMessage", id: "tail", text: "start" });
+    data.thread.turns.unshift(payload("old").thread.turns[0]!);
+    data.thread.turns[0]!.id = "old";
+    const { sync } = sessionSyncResponse(data);
+    await cache.writeSessionHistory("stream", data, sync);
+    const cached = await cache.readSessionHistory("stream");
+    const next = structuredClone(data);
+    const turn = next.thread.turns[1]!;
+    turn.items[2] = { type: "agentMessage", id: "tail", text: "start and finish" };
+    const download = () => sessionSyncResponse(next, sync.prefixCount, sync.prefixHash, sync.itemPrefix!.count, sync.itemPrefix!.hash);
+    expect(download().thread.turns[0]!.items).toEqual(turn.items.slice(2));
+    expect(cache.reconstructSession(download(), cached)).toEqual(next);
+    turn.status = "completed";
+    expect(download().sync.retainedItems).toBe(2);
+    expect(cache.reconstructSession(download(), cached)).toEqual(next);
+    turn.items[1] = { type: "reasoning", id: "tool", summary: ["corrected"] };
+    expect(download().sync.retainedItems).toBe(0);
+    expect(cache.reconstructSession(download(), cached)).toEqual(next);
+    turn.items.reverse();
+    expect(cache.reconstructSession(download(), cached)).toEqual(next);
+    expect(active.items[2]).toMatchObject({ text: "start" });
+  });
+
   it("bounds disk entries and expires old history", async () => {
     const cache = await import("../../apps/web/src/features/session/session-history-cache");
     for (let index = 0; index < 22; index++) {
