@@ -11,6 +11,7 @@ import { normalizeLooseDisplayMath, parseAgentMessage, type CodeCommentBlock, ty
 import { codeViewUrl, fileDownloadUrl, isDownloadOnlyFile } from "../features/code-view/code-view-url";
 import { normalizeStandaloneMermaid } from "../lib/mermaid-renderer";
 import { DownloadLink } from "./DownloadLink";
+import { Visualization } from "./Visualization";
 import { MermaidDiagram } from "./MermaidDiagram";
 
 function CodeBlockCopy({ text, language }: { text: string; language?: string }) {
@@ -157,10 +158,17 @@ function GitReceipt({ receipt }: { receipt: GitReceiptBlock }) {
   </section>;
 }
 
-export function AgentMessage({ text, cwd = "/", localImageUrls = {}, localPathUrls = {}, localPathKinds = {} }: { text: string; cwd?: string; localImageUrls?: Record<string, string>; localPathUrls?: Record<string, string>; localPathKinds?: Record<string, "file" | "directory"> }) {
-  return <article className="agent-message">{parseAgentMessage(text).map((block, index) => {
+type MessageProps = { text: string; cwd?: string; localImageUrls?: Record<string, string>; localPathUrls?: Record<string, string>; localPathKinds?: Record<string, "file" | "directory"> };
+
+export function AgentMessage(props: MessageProps) {
+  return <article className="agent-message"><MessageContent {...props} agent /></article>;
+}
+
+export function MessageContent({ text, cwd = "/", agent = false, ...links }: MessageProps & { agent?: boolean }) {
+  return parseAgentMessage(text, agent).map((block, index) => {
+    if (block.kind === "visualization") return <Visualization key={`${index}:${cwd}:${block.path}`} cwd={cwd} path={block.path} title={block.title} />;
     if (block.kind === "codeComment") return <CodeCommentCard key={index} comment={block} cwd={cwd} />;
     if (block.kind === "gitReceipt") return <GitReceipt key={index} receipt={block} />;
-    return <div className="agent-message-text" key={index}><MarkdownMessage text={block.text} cwd={cwd} localImageUrls={localImageUrls} localPathUrls={localPathUrls} localPathKinds={localPathKinds} /></div>;
-  })}</article>;
+    return <div className="agent-message-text" key={index}><MarkdownMessage text={block.text} cwd={cwd} {...links} /></div>;
+  });
 }

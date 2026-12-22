@@ -6,7 +6,7 @@ import { BACKEND_LABELS, mergeStreamingText, sessionBackend, type SessionItem, t
 import { userMessageText } from "../features/session/user-message-navigation";
 import { appUrl } from "../lib/app-base";
 import { useAppStore } from "../state/store";
-import { AgentMessage, MarkdownMessage } from "./AgentMessage";
+import { AgentMessage, MarkdownMessage, MessageContent } from "./AgentMessage";
 
 // Read the same live text as Timeline, including turns outside the virtualized viewport.
 function snapshot(thread: SessionThread, project: string) {
@@ -39,7 +39,7 @@ function downloadJson(data: ExportData) {
 function PrintMessage({ item, cwd, agent }: { item: SessionItem; cwd: string; agent: string }) {
   if (item.type === "userMessage") return <section>
     <h2>我</h2>
-    <div className="agent-message-text"><MarkdownMessage text={userMessageText(item)} cwd={cwd} /></div>
+    <MessageContent text={userMessageText(item)} cwd={cwd} />
     {item.content.map((part, index) => {
       const name = part.name ?? part.path?.split("/").at(-1);
       if (part.type === "mention") return <p key={index}>附件 · {name ?? "文件"}</p>;

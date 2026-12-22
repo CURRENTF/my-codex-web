@@ -1,3 +1,5 @@
+import { parseLocalFileUrl } from "@codex-web/shared-types";
+
 export interface CodeCommentBlock {
   kind: "codeComment";
   title: string;
@@ -20,6 +22,7 @@ export interface GitReceiptBlock {
 
 export type AgentMessageBlock =
   | { kind: "text"; text: string }
+  | { kind: "visualization"; path: string; title?: string }
   | CodeCommentBlock
   | GitReceiptBlock;
 
@@ -241,22 +244,53 @@ export function normalizeLooseDisplayMath(text: string): string {
   return normalized.join("\n");
 }
 
-export function parseAgentMessage(text: string): AgentMessageBlock[] {
+const visualizationPrefix = "\uE200visualize\uE202";
+
+function visualizationBlock(line: string): AgentMessageBlock | null {
+  if (!line.startsWith(visualizationPrefix) || !line.endsWith("\uE201")) return null;
+  try {
+    const data = JSON.parse(line.slice(visualizationPrefix.length, -1));
+    if (typeof data?.path !== "string") return null;
+    const path = parseLocalFileUrl(data.path)?.path ?? data.path;
+    if (!/^\/(?!\/)[^\0\r\n]+\.html?$/i.test(path)) return null;
+    return { kind: "visualization", path, title: typeof data.title === "string" ? data.title.trim() : undefined };
+  } catch {
+    return null;
+  }
+}
+
+// Rich-text copies of a response may escape both Markdown and every line break.
+function pastedLine(line: string): string {
+  return line.replace(/\\$/, "")
+    .replace(/^\\([->]) /, "$1 ")
+    .replace(/\\\*\\\*/g, "**")
+    .replace(/\]\\\((file:\/\/[^\n]+?)\\\)/g, (_, url: string) => "](" + url.replace(/\\\./g, ".") + ")");
+}
+
+export function parseAgentMessage(text: string, agentDirectives = true): AgentMessageBlock[] {
+  const hasVisualization = text.includes(visualizationPrefix);
+  if (!agentDirectives && !hasVisualization) return [{ kind: "text", text }];
   const blocks: AgentMessageBlock[] = [];
   let textLines: string[] = [];
-  let fenced = false;
+  let fence: string | undefined;
+  const pasted = hasVisualization && /\\\r?\n\\\r?\n/.test(text);
   const flushText = () => {
     const value = textLines.join("\n").replace(/^\n+|\n+$/g, "");
     if (value) blocks.push({ kind: "text", text: value });
     textLines = [];
   };
-  for (const line of text.split("\n")) {
-    if (/^\s*```/.test(line)) {
-      fenced = !fenced;
-      textLines.push(line);
+  for (const raw of text.split(/\r?\n/)) {
+    const marker = /^\s*(`{3,}|~{3,})(.*)$/.exec(raw);
+    if (fence || marker) {
+      if (!fence) fence = marker![1];
+      else if (marker?.[1]?.startsWith(fence) && !marker[2]?.trim()) fence = undefined;
+      textLines.push(raw);
       continue;
     }
-    const directive = fenced ? null : directiveBlock(line.trim());
+    const line = pasted ? pastedLine(raw) : raw;
+    const trimmed = line.trim();
+    const visualization = hasVisualization && !/^(?: {4}|\t)/.test(line) ? visualizationBlock(trimmed) : null;
+    const directive = visualization ?? (agentDirectives ? directiveBlock(trimmed) : null);
     if (!directive) {
       textLines.push(line);
       continue;

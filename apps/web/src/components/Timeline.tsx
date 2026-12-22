@@ -11,7 +11,7 @@ import { forkBoundaryForTurn } from "../features/session/fork-boundary";
 import { useAppStore, type OptimisticUserMessage } from "../state/store";
 import { formatTurnCompletedAt, formatTurnDuration, groupTimelineItems, unconfirmedOptimisticUserMessages, type ActivityItem } from "../features/session/timeline-presentation";
 import { userMessageTargets, userMessageText, type UserMessageTarget } from "../features/session/user-message-navigation";
-import { AgentMessage, MarkdownMessage } from "./AgentMessage";
+import { AgentMessage, MessageContent } from "./AgentMessage";
 import { memberTone, TeamMemberMark } from "./TeamMemberMark";
 import { UserMessageRail } from "./UserMessageRail";
 
@@ -107,7 +107,7 @@ function UserMessage({ item, cwd }: { item: Extract<CodexItem, { type: "userMess
     }
     return [];
   });
-  return <div className={`user-message ${text ? "has-copy" : ""}`} data-user-message-id={item.id}>{text && <UserMessageCopy text={text} />}<div className={attachments.length ? "message-with-attachments" : undefined}>{text && <div className="user-message-text agent-message-text"><MarkdownMessage text={text} cwd={cwd} /></div>}<AttachmentList attachments={attachments} /></div></div>;
+  return <div className={`user-message ${text ? "has-copy" : ""}`} data-user-message-id={item.id}>{text && <UserMessageCopy text={text} />}<div className={attachments.length ? "message-with-attachments" : undefined}>{text && <div className="user-message-text"><MessageContent text={text} cwd={cwd} /></div>}<AttachmentList attachments={attachments} /></div></div>;
 }
 function diffStats(diff = ""): { additions: number; deletions: number } {
   let additions = 0; let deletions = 0;
@@ -232,7 +232,7 @@ function OptimisticMessages({ messages, cwd, onRetry }: { messages: OptimisticUs
           : <span className="pending-user-status"><SpinnerGap className="spinning" size={12} />{label}</span>}
         {message.text && <UserMessageCopy text={message.text} />}
       </span>
-      <div className={message.attachments?.length ? "message-with-attachments" : undefined}>{message.text && <div className="pending-user-text agent-message-text"><MarkdownMessage text={message.text} cwd={cwd} /></div>}<AttachmentList attachments={(message.attachments ?? []).map((attachment) => ({ key: attachment.id, kind: attachment.kind, name: attachment.name, url: attachment.kind === "image" ? attachment.url : `${attachment.url}?download=1`, detail: `${Math.ceil(attachment.size / 1_024)} KiB` }))} />
+      <div className={message.attachments?.length ? "message-with-attachments" : undefined}>{message.text && <div className="pending-user-text"><MessageContent text={message.text} cwd={cwd} /></div>}<AttachmentList attachments={(message.attachments ?? []).map((attachment) => ({ key: attachment.id, kind: attachment.kind, name: attachment.name, url: attachment.kind === "image" ? attachment.url : `${attachment.url}?download=1`, detail: `${Math.ceil(attachment.size / 1_024)} KiB` }))} />
       </div>
     </div>;
   })}</section>;

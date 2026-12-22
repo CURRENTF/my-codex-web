@@ -4,7 +4,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { useComposerPreferences } from "../features/composer/composer-preferences";
 import { useAppearancePreferences } from "../lib/appearance-preferences";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alarm, Archive, ArrowClockwise, Bell, BellSlash, CaretDown, CaretRight, ClockCounterClockwise, DotsThree, DotsThreeCircle, Folder, FolderOpen, Gear, GitFork, MagnifyingGlass, PencilSimple, Plus, PushPin, Target, UsersThree, WarningCircle, X } from "@phosphor-icons/react";
+import { Alarm, Archive, ArrowClockwise, Bell, BellSlash, CaretRight, ClockCounterClockwise, DotsThree, DotsThreeCircle, Folder, FolderOpen, Gear, GitFork, MagnifyingGlass, PencilSimple, Plus, PushPin, Target, UsersThree, WarningCircle, X } from "@phosphor-icons/react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ModelOption, Preferences, Project, RuntimeState, SessionSummary } from "@codex-web/shared-types";
@@ -235,7 +235,7 @@ export function Sidebar(props: SidebarProps) {
       <button className="icon-button" aria-label="添加 Project" onClick={props.onAddProject}><FolderOpen size={18} /></button>
     </div>
     <label className="search-field"><MagnifyingGlass size={15} /><input value={props.search} onChange={(event) => props.onSearch(event.target.value)} placeholder="搜索 Session" aria-label="搜索 Session" />{props.search && <button onClick={() => props.onSearch("")} aria-label="清除搜索"><X size={13} /></button>}</label>
-    <div className="sidebar-switch" role="tablist">
+    <div className="sidebar-switch" role="tablist" data-mode={props.preferences.sidebarMode}>
       <button role="tab" aria-selected={props.preferences.sidebarMode === "recent"} className={props.preferences.sidebarMode === "recent" ? "active" : ""} onClick={() => props.onMode("recent")}><ClockCounterClockwise size={15} />最近</button>
       <button role="tab" aria-selected={props.preferences.sidebarMode === "projects"} className={props.preferences.sidebarMode === "projects" ? "active" : ""} onClick={() => props.onMode("projects")}><Folder size={15} />项目</button>
     </div>
@@ -254,7 +254,7 @@ export function Sidebar(props: SidebarProps) {
           const nextPageSize = Math.min(PROJECT_SESSION_PAGE_SIZE, projectSessions.length - visible.length);
           return <section className={`project-group ${dragOverProjectId === project.id ? "drag-over" : ""}`} key={project.id} draggable onDragStart={(event) => event.dataTransfer.setData("text/project-id", project.id)} onDragEnd={() => setDragOverProjectId(null)} onDragOver={(event) => { event.preventDefault(); if (dragOverProjectId !== project.id) setDragOverProjectId(project.id); }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null) && dragOverProjectId === project.id) setDragOverProjectId(null); }} onDrop={(event) => { event.preventDefault(); setDragOverProjectId(null); const source = event.dataTransfer.getData("text/project-id"); if (source && source !== project.id) props.onReorder(source, project.id); }}>
             <div className="project-row">
-              <button className={`project-toggle ${project.available ? "" : "unavailable"}`} onClick={() => setExpanded((state) => ({ ...state, [project.id]: !isExpanded }))}>{isExpanded ? <CaretDown size={14} /> : <CaretRight size={14} />}<span>{project.name}</span>{!project.available && <small>目录不可用</small>}</button>
+              <button aria-expanded={isExpanded} className={`project-toggle ${project.available ? "" : "unavailable"}`} onClick={() => setExpanded((state) => ({ ...state, [project.id]: !isExpanded }))}><CaretRight size={14} /><span>{project.name}</span>{!project.available && <small>目录不可用</small>}</button>
               <button className="project-add" disabled={!project.available} onClick={() => props.onNew(project.id)} aria-label={`在 ${project.name} 新建 Session`}><Plus size={15} /></button>
               <DropdownMenu.Root><DropdownMenu.Trigger asChild><button className="project-more" aria-label={`${project.name} 更多操作`}><DotsThree size={16} weight="bold" /></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content className="menu-content" sideOffset={5} align="end">
                 <DropdownMenu.Item className="menu-item" disabled={!project.available} onSelect={() => props.onNew(project.id)}>新建 Session</DropdownMenu.Item>
