@@ -242,6 +242,13 @@ describe("Agent message Markdown rendering", () => {
     expect(html).toContain("%2Fhome%2Ftest%2Frun_suite.py&amp;line=1355");
     expect(html).toContain("line=1355");
     expect(html).toContain("已推送分支");
+
+    const citations = render(String.raw`初稿 :codex-file-citation{path="https\://docs.google.com/document/d/example/edit?usp=drivesdk&ouid=123" purpose="output"} 与 :codex-file-citation{path="/data2/报告.md"}。`);
+    expect(citations).toContain('href="https://docs.google.com/document/d/example/edit?usp=drivesdk&amp;ouid=123"');
+    expect(citations).toContain("Google 文档");
+    expect(citations).toContain("file=%2Fdata2%2F%E6%8A%A5%E5%91%8A.md");
+    expect(citations).not.toContain("codex-file-citation");
+    expect(render(':codex-file-citation{path="javascript:alert(1)" purpose="output"}')).not.toContain("href=");
   });
 
   it("opens local files without an external editor service", () => {

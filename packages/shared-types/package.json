@@ -4,5 +4,9 @@
   "private": true,
   "type": "module",
   "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
-  "scripts": { "build": "tsc -p tsconfig.json" }
+  "scripts": { "build": "tsc -p tsconfig.json" },
+  "devDependencies": {
+    "mdast-util-from-markdown": "^2.0.3",
+    "micromark-util-types": "^2.0.2"
+  }
 }

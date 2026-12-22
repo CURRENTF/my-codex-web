@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { appUrl } from "../lib/app-base";
 import { ArrowSquareOut, Check, CheckCircle, Clipboard, DownloadSimple, FileCode, FolderOpen, GitBranch, GitCommit, MagnifyingGlass, UploadSimple, WarningCircle, WarningDiamond, type Icon } from "@phosphor-icons/react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
-import { parseLocalFileUrl } from "@codex-web/shared-types";
+import { fileCitationMarkdown, fileCitationSyntax, parseLocalFileUrl } from "@codex-web/shared-types";
+import type remarkParse from "remark-parse";
 import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -45,6 +46,12 @@ const MarkdownPre: Components["pre"] = ({ node, children, ...props }) => {
   return <pre {...props}>{children}</pre>;
 };
 
+function remarkFileCitations(this: ThisParameterType<typeof remarkParse>) {
+  const data = this.data();
+  (data.micromarkExtensions ??= []).push(fileCitationSyntax);
+  (data.fromMarkdownExtensions ??= []).push(fileCitationMarkdown);
+}
+
 // A streaming update must reuse the scroll container to preserve its scrollLeft.
 const MarkdownTable: Components["table"] = ({ node: _node, ...props }) => (
   <div className="markdown-table-scroll" role="region" aria-label="表格" tabIndex={0}><table {...props} /></div>
@@ -59,7 +66,7 @@ export function MarkdownMessage({ text, cwd, documentPath, localImageUrls = {}, 
     catch { return undefined; }
   }
   return <ReactMarkdown
-    remarkPlugins={[remarkGfm, remarkMath]}
+    remarkPlugins={[remarkGfm, remarkMath, remarkFileCitations]}
     rehypePlugins={[rehypeKatex]}
     urlTransform={(url, key) => (key === "href" || key === "src") && parseLocalFileUrl(url) ? url : defaultUrlTransform(url)}
     components={{

@@ -1,4 +1,4 @@
-import { parseLocalFileUrl } from "@codex-web/shared-types";
+import { parseCodexDirective, parseLocalFileUrl } from "@codex-web/shared-types";
 
 export interface CodeCommentBlock {
   kind: "codeComment";
@@ -30,11 +30,6 @@ export type InlineMessageSegment =
   | { kind: "text"; text: string }
   | { kind: "link"; label: string; target: string; localFile: boolean };
 
-interface ParsedDirective {
-  name: string;
-  attributes: Record<string, string>;
-}
-
 const gitReceiptActions = new Set(["stage", "commit", "push", "create-branch", "create-pr"]);
 const displayMathCommand = /\\(?:frac|dfrac|tfrac|text|mathrm|mathbf|mathit|operatorname|sqrt|sum|prod|int|begin|left|right|mathbb|mathcal|bm|cdot|times|top|infty)(?:\b|(?=[{[]))/;
 const maxLooseDisplayMathLines = 24;
@@ -46,51 +41,8 @@ function parseFiniteNumber(value: string | undefined): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function parseDirective(line: string): ParsedDirective | null {
-  const match = /^::([a-z][a-z0-9-]*)\{/.exec(line);
-  if (!match || !line.endsWith("}")) return null;
-  const attributes: Record<string, string> = {};
-  let cursor = match[0].length;
-  const end = line.length - 1;
-  while (cursor < end) {
-    while (cursor < end && /\s/.test(line[cursor]!)) cursor += 1;
-    if (cursor >= end) break;
-    const keyMatch = /^[A-Za-z_][A-Za-z0-9_-]*/.exec(line.slice(cursor));
-    if (!keyMatch) return null;
-    const key = keyMatch[0];
-    cursor += key.length;
-    while (cursor < end && /\s/.test(line[cursor]!)) cursor += 1;
-    if (line[cursor] !== "=") return null;
-    cursor += 1;
-    while (cursor < end && /\s/.test(line[cursor]!)) cursor += 1;
-    let value = "";
-    if (line[cursor] === '"') {
-      cursor += 1;
-      let closed = false;
-      while (cursor < end) {
-        const character = line[cursor]!;
-        cursor += 1;
-        if (character === '"') { closed = true; break; }
-        if (character !== "\\") { value += character; continue; }
-        if (cursor >= end) return null;
-        const escaped = line[cursor]!;
-        cursor += 1;
-        value += ({ n: "\n", r: "\r", t: "\t" } as Record<string, string>)[escaped] ?? escaped;
-      }
-      if (!closed) return null;
-    } else {
-      const valueMatch = /^[^\s}]+/.exec(line.slice(cursor));
-      if (!valueMatch) return null;
-      value = valueMatch[0];
-      cursor += value.length;
-    }
-    attributes[key] = value;
-  }
-  return { name: match[1]!, attributes };
-}
-
 function directiveBlock(line: string): CodeCommentBlock | GitReceiptBlock | null {
-  const parsed = parseDirective(line);
+  const parsed = parseCodexDirective(line);
   if (!parsed) return null;
   if (parsed.name === "code-comment") {
     const { title, body, file } = parsed.attributes;

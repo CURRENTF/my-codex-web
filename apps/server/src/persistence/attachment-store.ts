@@ -5,7 +5,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { MultipartFile } from "@fastify/multipart";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import { parseLocalFileUrl, type AdapterEvent, type SessionItem, type SessionThread, type SessionTurn, type UploadedAttachment, type UserMessagePart } from "@codex-web/shared-types";
+import { fileCitationMarkdown, fileCitationSyntax, parseLocalFileUrl, type AdapterEvent, type SessionItem, type SessionThread, type SessionTurn, type UploadedAttachment, type UserMessagePart } from "@codex-web/shared-types";
 
 export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 export const MAX_ATTACHMENTS_PER_MESSAGE = 10;
@@ -99,7 +99,7 @@ interface MarkdownNode {
 }
 
 function markdownLocalTargets(text: string): { imagePaths: string[]; linkPaths: string[] } {
-  const root = fromMarkdown(text) as MarkdownNode;
+  const root = fromMarkdown(text, { extensions: [fileCitationSyntax], mdastExtensions: [fileCitationMarkdown] }) as MarkdownNode;
   const imagePaths = new Set<string>();
   const linkPaths = new Set<string>();
   const imageReferences = new Set<string>();
