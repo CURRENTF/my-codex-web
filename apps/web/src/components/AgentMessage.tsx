@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { appUrl } from "../lib/app-base";
 import { ArrowSquareOut, Check, CheckCircle, Clipboard, DownloadSimple, FileCode, FolderOpen, GitBranch, GitCommit, MagnifyingGlass, UploadSimple, WarningCircle, WarningDiamond, type Icon } from "@phosphor-icons/react";
 import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown";
@@ -171,11 +171,11 @@ export function AgentMessage(props: MessageProps) {
   return <article className="agent-message"><MessageContent {...props} agent /></article>;
 }
 
-export function MessageContent({ text, cwd = "/", agent = false, ...links }: MessageProps & { agent?: boolean }) {
+export const MessageContent = memo(function MessageContent({ text, cwd = "/", agent = false, ...links }: MessageProps & { agent?: boolean }) {
   return parseAgentMessage(text, agent).map((block, index) => {
     if (block.kind === "visualization") return <Visualization key={`${index}:${cwd}:${block.path}`} cwd={cwd} path={block.path} title={block.title} />;
     if (block.kind === "codeComment") return <CodeCommentCard key={index} comment={block} cwd={cwd} />;
     if (block.kind === "gitReceipt") return <GitReceipt key={index} receipt={block} />;
     return <div className="agent-message-text" key={index}><MarkdownMessage text={block.text} cwd={cwd} {...links} /></div>;
   });
-}
+});

@@ -1,4 +1,5 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { useQueries, type QueryClient } from "@tanstack/react-query";
 import type { SessionSummary, TeamMessage } from "@codex-web/shared-types";
 import { reconcileAgentMessageHistory } from "@codex-web/shared-types";
 import { api, ApiError, type SessionPayload } from "../../lib/api";
@@ -59,6 +60,27 @@ export async function fetchMergedSession(
     if (error instanceof ApiError && (error.status === 404 || error.status === 403)) void removeSessionHistory(threadId);
     throw error;
   }
+}
+
+// Keep an observer for the previous main pane while its read is in flight.
+// Losing the last observer aborts the request, so a quick return would restart it.
+export function useMainSessionHistory(client: QueryClient, threadId: string | null, enabled: boolean) {
+  const [recent, setRecent] = useState<string[]>(() => threadId ? [threadId] : []);
+  if ((recent[0] ?? null) !== threadId) {
+    const previous = recent[0];
+    const next = threadId ? [threadId] : [];
+    if (threadId && previous && client.getQueryState(["session", previous])?.fetchStatus === "fetching") {
+      next.push(previous);
+    }
+    setRecent(next);
+  }
+  const [current] = useQueries({ queries: recent.map((id, index) => ({
+    queryKey: ["session", id],
+    queryFn: ({ signal }: { signal: AbortSignal }) => fetchMergedSession(client, id, signal),
+    enabled: index === 0 && enabled,
+    notifyOnChangeProps: index === 0 ? undefined : [] as const,
+  })) });
+  return current?.data;
 }
 
 export function teamHistoryQuery(id?: string) {

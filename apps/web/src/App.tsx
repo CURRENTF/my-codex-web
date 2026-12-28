@@ -13,7 +13,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router";
 import type { Preferences, Project, SessionSummary } from "@codex-web/shared-types";
 import { api, bootstrap, endpoints, isPasswordRequiredError, newClientRequestId, type SessionPayload } from "./lib/api";
-import { fetchMergedSession } from "./features/session/session-query";
+import { fetchMergedSession, useMainSessionHistory } from "./features/session/session-query";
 import { COMPOSER_FOCUS_RETRY_DELAYS, shouldRestoreComposerFocus } from "./features/composer/composer-focus";
 import { shouldWarnAboutParallelFullAccess } from "./features/session/parallel-write-warning";
 import { resizedSideChatWidth } from "./features/session/side-chat-layout";
@@ -102,10 +102,10 @@ export function App() {
   useEffect(() => setSideCloseError(null), [sideThreadId]);
   const mainRuntime = useAppStore((state) => selectedThreadId ? state.runtimes[selectedThreadId] : undefined);
   const sideRuntime = useAppStore((state) => sideThreadId ? state.runtimes[sideThreadId] : undefined);
-  const mainSessionForWarning = useQuery({ queryKey: ["session", selectedThreadId], queryFn: ({ signal }) => fetchMergedSession(client, selectedThreadId!, signal), enabled: !!selectedThreadId && !!sideChat });
+  const mainSessionForWarning = useMainSessionHistory(client, selectedThreadId, !!sideChat);
   const sideSessionForWarning = useQuery({ queryKey: ["session", sideThreadId], queryFn: ({ signal }) => fetchMergedSession(client, sideThreadId!, signal), enabled: !!sideChat, retry: false });
   const parallelWriteWarning = shouldWarnAboutParallelFullAccess(
-    mainRuntime && mainSessionForWarning.data ? { state: mainRuntime.state, accessMode: mainSessionForWarning.data.settings.accessMode } : null,
+    mainRuntime && mainSessionForWarning ? { state: mainRuntime.state, accessMode: mainSessionForWarning.settings.accessMode } : null,
     sideRuntime && sideSessionForWarning.data ? { state: sideRuntime.state, accessMode: sideSessionForWarning.data.settings.accessMode } : null,
   );
 

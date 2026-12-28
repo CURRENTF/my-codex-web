@@ -181,9 +181,11 @@ function Item({ item, turnStatus, onOpenDiff, cwd, grouped = false }: { item: Co
 }
 
 function ActivityGroup({ items, turnStatus, onOpenDiff, cwd }: { items: ActivityItem[]; turnStatus: CodexTurn["status"]; onOpenDiff(change: { path: string; kind: string; diff?: string }): void; cwd: string }) {
-  return <details className="activity-group">
+  // Preserve expanded command state once opened, but skip parsing old logs on mount.
+  const [opened, setOpened] = useState(false);
+  return <details className="activity-group" onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
     <summary><CaretRight className="activity-caret" size={14} weight="bold" /><Wrench size={15} /><span className="activity-title">思考与执行</span><span className="activity-count">{items.length} 项</span></summary>
-    <div className="activity-group-content">{items.map((item) => <Item key={item.id} item={item} turnStatus={turnStatus} onOpenDiff={onOpenDiff} cwd={cwd} grouped />)}</div>
+    {(opened || turnStatus === "inProgress") && <div className="activity-group-content">{items.map((item) => <Item key={item.id} item={item} turnStatus={turnStatus} onOpenDiff={onOpenDiff} cwd={cwd} grouped />)}</div>}
   </details>;
 }
 
@@ -300,7 +302,12 @@ export function Timeline({ threadId, onRetry, turns, canFork = true, cwd, onFork
     scroller.addEventListener("scroll", updateStickiness, { passive: true });
     scroller.addEventListener("wheel", stopFollowingOnWheelUp, { passive: true });
     scroller.addEventListener("touchstart", stopFollowingOnTouch, { passive: true });
-    const observer = new MutationObserver(follow);
+    const observer = new MutationObserver((changes) => {
+      // Opening a historical group inserts its cards directly under <details>.
+      // Keep the summary in view instead of following that insertion to the end.
+      if (changes.every(({ target }) => target instanceof HTMLElement && target.matches(".activity-group"))) return;
+      follow();
+    });
     observer.observe(scroller, { childList: true, subtree: true, characterData: true });
     return () => {
       observer.disconnect();
