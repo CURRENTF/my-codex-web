@@ -15,7 +15,7 @@ import { optimisticallyRenameSession, patchCachedSessionSummary, removeCachedSes
 import { fetchMergedSession, teamHistoryQuery } from "../features/session/session-query";
 import { useAppStore, type OptimisticUserMessage } from "../state/store";
 import { useAttachmentDrafts } from "../features/composer/attachment-drafts";
-import { canReconcileOptimisticUserMessages, confirmedClientUserMessageIds } from "../features/session/timeline-presentation";
+import { canReconcileOptimisticUserMessages, confirmedClientUserMessageIds, formatElapsedTime } from "../features/session/timeline-presentation";
 import { Composer } from "./Composer";
 import { AsyncQuestionDock } from "./AsyncQuestionDock";
 import { TextInputDialog } from "./ActionDialog";
@@ -43,6 +43,18 @@ type ForkRequest = {
 type PendingFork = Omit<ForkRequest, "inheritGoal"> & {
   settle(completed: boolean): void;
 };
+
+function TurnTimer({ startedAt }: { startedAt: number }) {
+  const [now, setNow] = useState(Date.now);
+  const elapsedMs = now - startedAt * 1_000;
+  useEffect(() => {
+    // Wake at the next visible unit boundary without re-rendering the conversation.
+    const unit = elapsedMs < 3_600_000 ? 1_000 : 60_000;
+    const timer = window.setTimeout(() => setNow(Date.now()), unit - elapsedMs % unit);
+    return () => window.clearTimeout(timer);
+  }, [elapsedMs]);
+  return <span className="header-elapsed">{formatElapsedTime(elapsedMs)}</span>;
+}
 
 export function SessionPane({ threadId, project, projects, models, sessions = [], sideChat = false, team, memberName, linkedSideChatActive = false, fullAccessNoticeSeen = true, onAcknowledgeFullAccess, onComposerReady, onOpenThread, onChangeBackend, onOpenSideChat, onCloseSideChat, onArchived }: {
   threadId: string; project: Project; projects: Project[]; models: ModelOption[]; sessions?: SessionSummary[]; sideChat?: boolean; team?: SessionSummary; memberName?: string;
@@ -145,7 +157,6 @@ export function SessionPane({ threadId, project, projects, models, sessions = []
   } });
   const move = useMutation({ mutationFn: (projectId: string) => api(`/api/sessions/${threadId}/project`, { method: "PATCH", body: JSON.stringify({ projectId, clientRequestId: newClientRequestId() }) }), onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ["sessions"] }); } });
   const archive = useMutation({ mutationFn: () => api(`/api/sessions/${threadId}/archive`, { method: "POST", body: JSON.stringify({ clientRequestId: newClientRequestId() }) }), onSuccess: () => { if (onArchived) onArchived(threadId); else removeCachedSessionSummary(queryClient, threadId); } });
-  const projectLabel = sideChat ? project.name : project.name;
   const turns = useMemo(() => payload?.thread.turns ?? [], [payload?.thread.turns]);
   const displayTurns = useMemo(() => teamDetail ? teamDetailTurns(turns, threadId, teamHistory.data ?? [], forkTurnId, members) : turns,
     [turns, threadId, teamDetail, teamHistory.data, forkTurnId, members]);
@@ -157,15 +168,8 @@ export function SessionPane({ threadId, project, projects, models, sessions = []
   const latestCompletedTurnId = useMemo(() => [...turns].reverse().find((turn) => turn.status === "completed")?.id ?? null, [turns]);
   const latestTurn = turns.at(-1);
   const hasActiveTurn = state === "running" || state === "waitingForInput";
-  const activeStartedAt = useMemo(() => turns.find((turn) => turn.status === "inProgress")?.startedAt ?? null, [turns]);
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    if (!activeStartedAt || (state !== "running" && state !== "waitingForInput")) return;
-    setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(timer);
-  }, [activeStartedAt, state]);
-  const elapsed = activeStartedAt ? Math.max(0, Math.floor((now - activeStartedAt * 1_000) / 1_000)) : null;
+  const activeStartedAt = hasActiveTurn ? turns.findLast((turn) =>
+    turn.status === "inProgress" && (!runtime?.activeTurnId || turn.id === runtime.activeTurnId))?.startedAt : null;
   const retryBlocked = pendingSubmission || runtime?.uncertainTurnStart || composerState === "disconnected" || !project.available || changeBackend.isPending;
   const sessionDisconnected = state === "disconnected";
   const branchActionsAvailable = canBranchSession(project.available, composerState);
@@ -173,14 +177,18 @@ export function SessionPane({ threadId, project, projects, models, sessions = []
   if (!payload || (query.isError && query.error instanceof ApiError && [401, 403, 404].includes(query.error.status))) return <div className="pane-error"><TerminalWindow size={28} /><h2>{teamDetail ? "无法加载工作详情" : sideChat ? "Side Chat 已不可用" : "无法打开 Session"}</h2><p>{query.error?.message ?? (teamDetail ? "工作详情暂不可用" : "Session 不可用")}</p><div className="pane-error-actions"><button className="button secondary" onClick={() => query.refetch()}>重试</button>{sideChat && onCloseSideChat && <button className="button danger-ghost" onClick={onCloseSideChat}>{closeLabel}</button>}</div></div>;
   return <section className={`session-pane ${sideChat ? "side-chat-pane" : ""}`}>
     <header className="session-header"><div className="breadcrumb" data-member-tone={memberIndex >= 0 ? memberTone(memberIndex) : undefined}>
-      <span className="breadcrumb-project" data-tooltip={projectLabel}>{projectLabel}</span><span className="breadcrumb-separator" aria-hidden="true">/</span>
       {memberIndex >= 0 && <TeamMemberMark index={memberIndex} />}
-      <strong data-tooltip={title}>{title}</strong><span className="session-backend-label">{BACKEND_LABELS[backend]}</span></div>{!connectionUnavailable && <div className="header-status"><StatusIcon state={state} /><span>{statusText(state)}{elapsed !== null && (state === "running" || state === "waitingForInput") ? ` ${elapsed}s` : ""}</span></div>}<span className="header-spacer" />
+      <strong data-tooltip={title}>{title}</strong></div>
+      <span className="header-spacer" />
+      {!connectionUnavailable && <div key={state} className="header-status">
+        <StatusIcon state={state} /><span>{statusText(state)}</span>
+        {activeStartedAt != null && <TurnTimer key={activeStartedAt} startedAt={activeStartedAt} />}
+      </div>}
       <div className="session-header-metrics"><SessionCost threadId={threadId} revision={`${state}:${runtime?.activeTurnId ?? ""}`} /><ContextUsageIndicator usage={runtime?.contextUsage} /></div>
       <div className="session-header-actions" role="group" aria-label="会话操作">
       {!sideChat && codexFeatures && <GoalBar threadId={threadId} goal={payload.goal} disabled={composerState === "disconnected"} />}
       {codexFeatures && <SubagentStatus parentThreadId={threadId} />}
-      {!sideChat && supportsSideChat && <button className="header-button" aria-label="打开 Side Chat" data-tooltip="打开 Side Chat" onClick={() => void requestSideChat(null)} disabled={side.isPending || !branchActionsAvailable}><SidebarSimple size={16} /></button>}
+      {!sideChat && supportsSideChat && <button className="header-button side-chat-trigger" aria-label="打开 Side Chat" data-tooltip="打开 Side Chat" onClick={() => void requestSideChat(null)} disabled={side.isPending || !branchActionsAvailable}><SidebarSimple size={16} /></button>}
       {!sideChat && <a className="header-button" aria-label="在 Code View 中打开" href={codeViewUrl(payload.thread.cwd)} target="_blank" rel="noreferrer" data-tooltip="在 Code View 中打开"><TerminalWindow size={16} /></a>}
       {!sideChat && <ForkTreeButton sessions={sessions} threadId={threadId} onOpen={onOpenThread} />}
       {sideChat && !teamDetail && <SideChatExport thread={payload.thread} project={project.name} />}
@@ -197,7 +205,7 @@ export function SessionPane({ threadId, project, projects, models, sessions = []
       {!sideChat && side.isError && <div className="session-action-error" role="alert"><WarningCircle size={15} weight="fill" /><span>Side Chat 创建失败：{side.error.message}</span><button onClick={() => side.reset()} aria-label="关闭 Side Chat 创建错误"><X size={14} /></button></div>}
       {backend !== "agy" && shouldShowFullAccessNotice(payload.settings.accessMode, composerAccessMode, fullAccessNoticeSeen) && <div className="full-access-notice"><ShieldWarning size={16} weight="fill" /><span><strong>此 Project 已启用 Full Access</strong>{BACKEND_LABELS[backend]} 可以修改工作区外的文件并执行不经逐次审批的命令。</span><button onClick={onAcknowledgeFullAccess}>知道了</button></div>}
     </div>
-    <div className="timeline-area"><Timeline key={threadId} threadId={threadId} onRetry={retryBlocked ? undefined : (message) => retryRef.current?.(message)} sessions={sideChat ? undefined : sessions} onOpenThread={onOpenThread} turns={displayTurns} canFork={!sideChat && supportsFork && branchActionsAvailable} emptyActions={!sideChat && !payload.goal && onChangeBackend && <div className="empty-session-backends">
+    <div className="timeline-area"><Timeline key={threadId} threadId={threadId} sideChat={sideChat && !teamDetail} onRetry={retryBlocked ? undefined : (message) => retryRef.current?.(message)} sessions={sideChat ? undefined : sessions} onOpenThread={onOpenThread} turns={displayTurns} canFork={!sideChat && supportsFork && branchActionsAvailable} emptyActions={!sideChat && !payload.goal && onChangeBackend && <div className="empty-session-backends">
       <div className="backend-segmented" role="group" aria-label="对话后端" aria-busy={changeBackend.isPending}>
         {BACKEND_IDS.map((id) => <button key={id} type="button" aria-pressed={backend === id} aria-label={`使用 ${BACKEND_LABELS[id]} 后端`} disabled={changeBackend.isPending || uploading || hasActiveTurn || !project.available || connectionState !== "connected"} onClick={() => { if (id === backend) changeBackend.reset(); else changeBackend.mutate(id); }}>
           {changeBackend.isPending && changeBackend.variables === id && <SpinnerGap size={13} className="spinning" aria-hidden="true" />}{BACKEND_LABELS[id]}

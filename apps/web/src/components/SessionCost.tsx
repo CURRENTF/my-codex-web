@@ -39,7 +39,8 @@ function SessionCostContent({ threadId, revision }: { threadId: string; revision
   const label = query.isError ? "费用待更新" : query.isPending ? "费用加载中" : costLabel;
   return <Popover.Root>
     <Popover.Trigger asChild><button className="session-cost-trigger" aria-label={`Session API 费用估算：${label}，点击查看明细`} data-tooltip={`Session API 费用估算：${label}，点击查看明细`}>
-      {query.isPending ? <span className="session-cost-skeleton" aria-hidden="true" /> : label}
+      <CurrencyDollar size={16} aria-hidden="true" />
+      {query.isPending ? <span className="session-cost-skeleton" aria-hidden="true" /> : <span>{label}</span>}
     </button></Popover.Trigger>
     <Popover.Portal><Popover.Content className="session-cost-detail menu-content" sideOffset={8} align="end" collisionPadding={12} aria-label="Session API 费用明细">
       <div className="session-cost-heading"><h2>{data?.partial ? "部分 API 费用" : "累计 API 费用"}</h2><Popover.Close asChild><button className="icon-button" aria-label="关闭费用明细"><X size={16} /></button></Popover.Close></div>

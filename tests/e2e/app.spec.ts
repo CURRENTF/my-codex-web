@@ -85,7 +85,7 @@ test("keeps Subagents, context usage, and code access compact in the session hea
   expect(contextBox?.width).toBeLessThanOrEqual(32);
   expect(contextBox?.height).toBeLessThanOrEqual(32);
 
-  const codeLink = page.getByRole("link", { name: "code", exact: true });
+  const codeLink = page.getByRole("link", { name: "在 Code View 中打开", exact: true });
   await expect(codeLink).toBeVisible();
   await expect(codeLink).toHaveAttribute("href", /\/code\?root=/);
 
@@ -102,23 +102,20 @@ test("keeps Subagents, context usage, and code access compact in the session hea
 
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 980, height: 760 });
-  const projectLabel = page.locator(".main-pane .breadcrumb-project");
   const sessionLabel = page.locator(".main-pane .breadcrumb strong");
-  await projectLabel.evaluate((element) => { element.textContent = "Sparse-vLLM-kernel-opt-with-an-even-longer-name"; });
-  await sessionLabel.evaluate((element) => { element.textContent = "Optimize-the-long-running-kernel-session"; });
+  await sessionLabel.evaluate((element) => { element.textContent = "Optimize-the-long-running-kernel-session-with-an-even-longer-title-for-small-windows"; });
   const [compactHeaderBox, breadcrumbBox, statusBox] = await Promise.all([
     page.locator(".main-pane .session-header").boundingBox(),
     page.locator(".main-pane .breadcrumb").boundingBox(),
     page.locator(".main-pane .header-status").boundingBox(),
   ]);
-  expect(compactHeaderBox?.height).toBe(58);
+  expect(compactHeaderBox?.height).toBe(44);
   expect(Math.abs((breadcrumbBox?.y ?? 0) + (breadcrumbBox?.height ?? 0) / 2 - ((statusBox?.y ?? 0) + (statusBox?.height ?? 0) / 2))).toBeLessThanOrEqual(1);
-  await expect(projectLabel).toHaveCSS("white-space", "nowrap");
   await expect(sessionLabel).toHaveCSS("white-space", "nowrap");
-  expect(await projectLabel.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  expect(await sessionLabel.evaluate((element) => element.scrollWidth > element.clientWidth && element.clientWidth > 0)).toBe(true);
   const compactHeaderOverflow = await page.locator(".main-pane .session-header").evaluate((element) => element.scrollWidth - element.clientWidth);
   expect(compactHeaderOverflow).toBeLessThanOrEqual(1);
-  await page.screenshot({ path: path.resolve("output/playwright/session-header/session-header-long-project-980.png"), fullPage: true });
+  await page.screenshot({ path: path.resolve("output/playwright/session-header/session-header-long-title-980.png"), fullPage: true });
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(async () => {
@@ -549,7 +546,7 @@ test("adapts the workspace controls and navigation to the available width", asyn
   }
 
   await page.setViewportSize({ width: 1024, height: 768 });
-  await page.getByRole("button", { name: "Side Chat", exact: true }).click();
+  await page.getByRole("button", { name: "打开 Side Chat", exact: true }).click();
   await expect(page.locator(".mobile-pane-tabs")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator(".side-pane")).toBeVisible();
   await expect(page.locator(".side-pane .composer")).toBeVisible({ timeout: 30_000 });
@@ -558,14 +555,16 @@ test("adapts the workspace controls and navigation to the available width", asyn
 
   await page.reload();
   await expect(page.locator(".mobile-pane-tabs")).toBeVisible({ timeout: 30_000 });
-  await page.getByRole("button", { name: "Side Chat", exact: true }).last().click();
+  await page.getByRole("group", { name: "选择聊天面板" }).getByRole("button", { name: "侧聊" }).click();
   await expect(page.locator(".side-pane .composer")).toBeVisible();
 
   await page.setViewportSize({ width: 1090, height: 800 });
-  await expect(page.locator(".mobile-pane-tabs")).toBeVisible();
+  await expect(page.locator(".mobile-pane-tabs")).toBeHidden();
+  await expect(page.locator(".main-pane")).toBeVisible();
+  await expect(page.locator(".side-pane")).toBeVisible();
 
   await page.setViewportSize({ width: 1280, height: 800 });
-  await expect(page.locator(".mobile-pane-tabs")).toBeVisible();
+  await expect(page.locator(".mobile-pane-tabs")).toBeHidden();
 
   await page.setViewportSize({ width: 1440, height: 960 });
   await expect(page.locator(".mobile-pane-tabs")).toBeHidden();
@@ -638,11 +637,11 @@ test("makes the selected Side Chat tab unambiguous on mobile", async ({ page }) 
     page.waitForURL((url) => /\/sessions\//.test(url.pathname) && url.toString() !== previousSessionUrl, { timeout: 30_000 }),
     page.getByRole("button", { name: "新建 Session", exact: true }).click(),
   ]);
-  await page.locator(".main-pane").getByRole("button", { name: "Side Chat", exact: true }).click();
+  await page.locator(".main-pane").getByRole("button", { name: "打开 Side Chat", exact: true }).click();
 
   const tabs = page.getByRole("group", { name: "选择聊天面板" });
-  const mainTab = tabs.getByRole("button", { name: "Main Session" });
-  const sideTab = tabs.getByRole("button", { name: "Side Chat" });
+  const mainTab = tabs.getByRole("button", { name: "主会话" });
+  const sideTab = tabs.getByRole("button", { name: "侧聊" });
   await expect(tabs).toBeVisible({ timeout: 30_000 });
   await expect(mainTab).toHaveAttribute("aria-pressed", "false");
   await expect(sideTab).toHaveAttribute("aria-pressed", "true");
@@ -651,9 +650,11 @@ test("makes the selected Side Chat tab unambiguous on mobile", async ({ page }) 
 
   const surfaceColors = async () => page.evaluate(() => {
     const style = (selector: string) => getComputedStyle(document.querySelector(selector)!);
+    const indicator = getComputedStyle(document.querySelector(".mobile-pane-tabs")!, "::before");
     return {
-      mainTab: style('.mobile-pane-tabs button[aria-controls="main-session-pane"]').backgroundColor,
-      sideTab: style('.mobile-pane-tabs button[aria-controls="side-chat-pane"]').backgroundColor,
+      track: style(".mobile-pane-tabs").backgroundColor,
+      selected: indicator.backgroundColor,
+      offset: new DOMMatrixReadOnly(indicator.transform).m41 / parseFloat(indicator.width),
       sideText: style('.mobile-pane-tabs button[aria-controls="side-chat-pane"]').color,
       sidePane: style("#side-chat-pane .session-pane").backgroundColor,
     };
@@ -668,21 +669,25 @@ test("makes the selected Side Chat tab unambiguous on mobile", async ({ page }) 
     const backgroundLuminance = luminance(background);
     return (Math.max(foregroundLuminance, backgroundLuminance) + 0.05) / (Math.min(foregroundLuminance, backgroundLuminance) + 0.05);
   };
-  await expect.poll(async () => (await surfaceColors()).sideTab).not.toBe((await surfaceColors()).sidePane);
-  expect((await surfaceColors()).mainTab).not.toBe((await surfaceColors()).sideTab);
-  expect(contrastRatio((await surfaceColors()).sideText, (await surfaceColors()).sideTab)).toBeGreaterThanOrEqual(4.5);
+  const expectSideSelected = async () => {
+    await expect.poll(async () => (await surfaceColors()).offset).toBeCloseTo(1);
+    const colors = await surfaceColors();
+    expect(colors.selected).not.toBe(colors.sidePane);
+    expect(colors.selected).not.toBe(colors.track);
+    expect(contrastRatio(colors.sideText, colors.selected)).toBeGreaterThanOrEqual(4.5);
+  };
+  await expectSideSelected();
 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(sidebar).not.toBeInViewport();
   await page.screenshot({ path: path.join(outputDir, "side-selected-light-390.png"), fullPage: true });
   await page.emulateMedia({ colorScheme: "dark" });
-  await expect.poll(async () => (await surfaceColors()).sideTab).not.toBe((await surfaceColors()).sidePane);
-  expect((await surfaceColors()).mainTab).not.toBe((await surfaceColors()).sideTab);
-  expect(contrastRatio((await surfaceColors()).sideText, (await surfaceColors()).sideTab)).toBeGreaterThanOrEqual(4.5);
+  await expectSideSelected();
   await page.screenshot({ path: path.join(outputDir, "side-selected-dark-390.png"), fullPage: true });
 
   await mainTab.click();
   await expect(mainTab).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(async () => (await surfaceColors()).offset).toBeCloseTo(0);
   await expect(sideTab).toHaveAttribute("aria-pressed", "false");
   await expect(page.locator("#main-session-pane")).toBeVisible();
   await expect(page.locator("#side-chat-pane")).toBeHidden();

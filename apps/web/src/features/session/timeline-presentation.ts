@@ -74,11 +74,20 @@ export function formatTurnDuration(durationMs: number | null): string {
   const totalSeconds = Math.max(1, Math.round(durationMs / 1_000));
   const minutes = Math.floor(totalSeconds / 60);
   const seconds = totalSeconds % 60;
+  if (minutes >= 60) return `${Math.floor(minutes / 60)}小时${minutes % 60}分钟${seconds}秒`;
   return minutes > 0 ? `${minutes}分钟${seconds}秒` : `${seconds}秒`;
 }
 
 function twoDigits(value: number): string {
   return String(value).padStart(2, "0");
+}
+
+export function formatElapsedTime(elapsedMs: number): string {
+  const seconds = Math.max(0, Math.floor(elapsedMs / 1_000));
+  const minutes = Math.floor(seconds / 60);
+  if (minutes >= 60) return `${Math.floor(minutes / 60)}h ${twoDigits(minutes % 60)}m`;
+  if (minutes > 0) return `${minutes}m ${twoDigits(seconds % 60)}s`;
+  return `${seconds}s`;
 }
 
 export function formatTurnCompletedAt(completedAt: number | null): string {

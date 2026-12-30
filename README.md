@@ -196,7 +196,7 @@ npm run build
 
 前端使用 React、Vite、TanStack Query、Zustand、Radix、React Virtuoso 和 Tailwind CSS。后端使用 Fastify、WebSocket、SQLite、Zod 和 pino。
 
-布局根据可用空间自动变化：桌面 Sidebar 使用流体宽度；Session 工作区不足 1100px 时 Side Chat 切换为顶部标签；viewport 不超过 720px 时 Sidebar 变为抽屉。Composer 在窄窗口仍保留权限、模型和 Reasoning 控件。
+侧边栏宽度可调，窗口宽度不超过 720px 时改为抽屉。聊天工作区达到 785px 时，主会话与 Side Chat 左右并排。空间不足时，在同一行顶栏内切换「主会话」和「侧聊」。窄窗口中的输入框仍保留权限、模型和 Reasoning 控件。
 
 Composer 支持选择、粘贴或拖放图片和普通文件。图片会作为 Codex 的结构化 `localImage` 输入，其他文件保留结构化文件引用，同时把文件绝对路径和读取提示作为文本传给模型，供模型按需读取；已发送附件保存在 `CODEX_WEB_DATA_DIR/attachments`，明确发送失败的附件恢复为可删除草稿，结果不确定的附件则保留到对账完成，未发送草稿附件会在服务启动时清理 24 小时前的遗留数据。单个附件上限为 25 MiB，每条消息最多 10 个附件。上传和附件内容接口沿用 Web UI 的登录、CSRF 与同源保护，浏览器访问者不需要安装本地依赖。
 

@@ -286,9 +286,10 @@ test("switches empty-session backends and creates without waiting for catalog or
     await main.getByRole("button", { name: "发送或执行命令", exact: true }).click();
     await expect(main.getByRole("button", { name: "停止当前 Turn", exact: true })).toBeVisible();
 
+    const sideChatCreated = page.waitForResponse("**/api/sessions/*/side-chat");
     await main.getByRole("button", { name: "从此处 Side Chat", exact: true }).first().click();
     const side = page.locator("#side-chat-pane");
-    await expect(side.locator(".session-backend-label")).toHaveText("agy");
+    expect((await (await sideChatCreated).json()).threadId).toMatch(/^agy:/);
     await side.getByRole("textbox", { name: "消息", exact: true }).fill("verify-context");
     await side.getByRole("button", { name: "发送或执行命令", exact: true }).click();
     await expect(side.getByText("Inherited only the selected history", { exact: true })).toBeVisible();
@@ -431,7 +432,7 @@ test("finishes a backend switch in the sidebar without navigating away from the 
     const newSession = page.getByRole("button", { name: `在 ${project.name} 新建 Session`, exact: true });
     await newSession.click();
     await expect(page).toHaveURL(/\/sessions\/pi:/);
-    await expect(page.locator(".session-header .breadcrumb-project")).toHaveText(project.name);
+    await expect(page.locator(".project-group").filter({ has: newSession }).locator('.session-row[aria-current="page"]')).toBeVisible();
     const sourceUrl = page.url(), sourceId = sourceUrl.split("/sessions/")[1]!;
     await page.getByRole("textbox", { name: "消息", exact: true }).fill("draft stays with the replacement");
     await newSession.click();

@@ -1,7 +1,7 @@
 import { ErrorTime } from "./ErrorNotice";
 import { appUrl } from "../lib/app-base";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowSquareOut, CaretRight, Check, CheckCircle, Clipboard, Code, DownloadSimple, File as FileIcon, FileCode, GitFork, ImageSquare, SpinnerGap, TerminalWindow, WarningCircle, Wrench, X, XCircle } from "@phosphor-icons/react";
+import { ArrowSquareOut, CaretRight, Chats, Check, CheckCircle, Clipboard, Code, DownloadSimple, File as FileIcon, FileCode, GitFork, ImageSquare, SpinnerGap, TerminalWindow, WarningCircle, Wrench, X, XCircle } from "@phosphor-icons/react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { BACKEND_LABELS, mergeStreamingText, type SessionSummary } from "@codex-web/shared-types";
 import type { CodexItem, CodexTurn } from "../lib/api";
@@ -184,7 +184,7 @@ function ActivityGroup({ items, turnStatus, onOpenDiff, cwd }: { items: Activity
   // Preserve expanded command state once opened, but skip parsing old logs on mount.
   const [opened, setOpened] = useState(false);
   return <details className="activity-group" onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
-    <summary><CaretRight className="activity-caret" size={14} weight="bold" /><Wrench size={15} /><span className="activity-title">思考与执行</span><span className="activity-count">{items.length} 项</span></summary>
+    <summary><Wrench size={15} /><span className="activity-title">思考与执行</span><span className="activity-count">{items.length} 项</span><CaretRight className="activity-caret" size={12} weight="bold" /></summary>
     {(opened || turnStatus === "inProgress") && <div className="activity-group-content">{items.map((item) => <Item key={item.id} item={item} turnStatus={turnStatus} onOpenDiff={onOpenDiff} cwd={cwd} grouped />)}</div>}
   </details>;
 }
@@ -259,7 +259,7 @@ function TurnBlock({ turn, previousTurnId, canFork, onFork, onSideChat, onOpenDi
   </section>;
 }
 
-export function Timeline({ threadId, onRetry, turns, canFork = true, cwd, onFork, onSideChat, emptyActions, sessions, onOpenThread }: { onRetry?: RetryMessage; sessions?: SessionSummary[]; onOpenThread?(threadId: string): void; threadId: string; turns: CodexTurn[]; canFork?: boolean; cwd: string; onFork(turnId: string | null, position: "before" | "after", sourceTurnId: string): void; onSideChat(turnId: string): void; emptyActions?: ReactNode }) {
+export function Timeline({ threadId, sideChat, onRetry, turns, canFork = true, cwd, onFork, onSideChat, emptyActions, sessions, onOpenThread }: { sideChat?: boolean; onRetry?: RetryMessage; sessions?: SessionSummary[]; onOpenThread?(threadId: string): void; threadId: string; turns: CodexTurn[]; canFork?: boolean; cwd: string; onFork(turnId: string | null, position: "before" | "after", sourceTurnId: string): void; onSideChat(turnId: string): void; emptyActions?: ReactNode }) {
   const showUserMessageRail = useComposerPreferences((state) => state.showUserMessageRail);
   const staticTimeline = useRef<HTMLDivElement>(null);
   const virtualTimeline = useRef<VirtuosoHandle>(null);
@@ -283,8 +283,12 @@ export function Timeline({ threadId, onRetry, turns, canFork = true, cwd, onFork
     const scroller = staticTimeline.current;
     startedStatic.current = true;
     let stickToBottom = true;
+    let width = scroller.clientWidth;
+    let height = scroller.clientHeight;
     const updateStickiness = () => {
-      const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+      // Scroll anchoring can fire before ResizeObserver during a reflow.
+      if (scroller.clientWidth !== width || scroller.clientHeight !== height) return;
+      const distanceFromBottom = scroller.scrollHeight - scroller.scrollTop - height;
       if (distanceFromBottom > 24) stickToBottom = false;
       else if (distanceFromBottom <= 2) {
         stickToBottom = true;
@@ -309,7 +313,15 @@ export function Timeline({ threadId, onRetry, turns, canFork = true, cwd, onFork
       follow();
     });
     observer.observe(scroller, { childList: true, subtree: true, characterData: true });
+    // Opening a split pane rewraps the messages without changing the DOM.
+    const viewport = new ResizeObserver(() => {
+      width = scroller.clientWidth;
+      height = scroller.clientHeight;
+      follow();
+    });
+    viewport.observe(scroller);
     return () => {
+      viewport.disconnect();
       observer.disconnect();
       scroller.removeEventListener("scroll", updateStickiness);
       scroller.removeEventListener("wheel", stopFollowingOnWheelUp);
@@ -348,11 +360,16 @@ export function Timeline({ threadId, onRetry, turns, canFork = true, cwd, onFork
     else virtualTimeline.current?.scrollToIndex({ index: target.turnIndex, align: "start", behavior: "auto" });
     navigationFrame.current = requestAnimationFrame(() => findRenderedMessage(32));
   };
-  const empty = <div className="timeline-empty"><div className="empty-mark"><TerminalWindow size={26} /></div><h2>准备开始</h2><p>描述要在这个 Project 中完成的任务。</p>{emptyActions}</div>;
-  const optimistic = <OptimisticMessages onRetry={onRetry} messages={visibleOptimisticMessages} cwd={cwd} />;
+  const empty = sideChat
+    ? <div className="timeline-empty side-chat-empty"><Chats size={32} weight="duotone" /><h2>想追问什么？</h2></div>
+    : <div className="timeline-empty"><div className="empty-mark"><TerminalWindow size={26} /></div><h2>准备开始</h2><p>描述要在这个 Project 中完成的任务。</p>{emptyActions}</div>;
+  const footer = <>
+    <OptimisticMessages onRetry={onRetry} messages={visibleOptimisticMessages} cwd={cwd} />
+    <div className="timeline-end" aria-hidden="true" />
+  </>;
   const timeline = !hasContent ? empty : useStaticTimeline
-    ? <div ref={staticTimeline} className="timeline timeline-static">{turns.map((turn, index) => { const boundary = forkBoundaryForTurn(turns, index); return <TurnBlock key={turn.id} turn={turn} previousTurnId={boundary.previousCompletedTurnId} canFork={canFork && boundary.canFork} onFork={onFork} onSideChat={onSideChat} onOpenDiff={setSelectedDiff} cwd={cwd} />; })}{optimistic}</div>
-    : <Virtuoso ref={virtualTimeline} className="timeline" data={turns} followOutput="smooth" initialTopMostItemIndex={Math.max(0, turns.length - 1)} components={{ Footer: () => optimistic }} itemContent={(index, turn) => { const boundary = forkBoundaryForTurn(turns, index); return <TurnBlock turn={turn} previousTurnId={boundary.previousCompletedTurnId} canFork={canFork && boundary.canFork} onFork={onFork} onSideChat={onSideChat} onOpenDiff={setSelectedDiff} cwd={cwd} />; }} />;
+    ? <div ref={staticTimeline} className="timeline timeline-static">{turns.map((turn, index) => { const boundary = forkBoundaryForTurn(turns, index); return <TurnBlock key={turn.id} turn={turn} previousTurnId={boundary.previousCompletedTurnId} canFork={canFork && boundary.canFork} onFork={onFork} onSideChat={onSideChat} onOpenDiff={setSelectedDiff} cwd={cwd} />; })}{footer}</div>
+    : <Virtuoso ref={virtualTimeline} className="timeline" data={turns} followOutput="smooth" initialTopMostItemIndex={Math.max(0, turns.length - 1)} components={{ Footer: () => footer }} itemContent={(index, turn) => { const boundary = forkBoundaryForTurn(turns, index); return <TurnBlock turn={turn} previousTurnId={boundary.previousCompletedTurnId} canFork={canFork && boundary.canFork} onFork={onFork} onSideChat={onSideChat} onOpenDiff={setSelectedDiff} cwd={cwd} />; }} />;
   return <>
     {question && <button className="team-question" onClick={() => scrollToMessage(question)} aria-label="定位我的最新消息">
       <strong>我</strong><span>{question.preview}</span><CaretRight size={13} />

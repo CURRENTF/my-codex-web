@@ -319,7 +319,12 @@ export function App() {
         {sideCloseError && <div className="workspace-error"><WarningCircle size={15} weight="fill" /><span>{sideCloseError}</span><button onClick={() => setSideCloseError(null)} aria-label="关闭 Side Chat 错误"><X size={14} /></button></div>}
       </div>}
       <div className={`workspace-layout ${sideThreadId ? "with-side-chat" : ""}`} style={sideThreadId ? { "--side-width": `${preferences?.sideChatWidth ?? 42}%` } as CSSProperties : undefined}>
-        {sideThreadId && <div className="compact-workspace-header"><div className="mobile-pane-tabs" role="group" aria-label="选择聊天面板"><button type="button" aria-pressed={mobilePane === "main"} aria-controls="main-session-pane" className={mobilePane === "main" ? "active" : ""} onClick={() => setMobilePane("main")}>{teamMember ? "群聊" : "Main Session"}</button><button type="button" aria-pressed={mobilePane === "side"} aria-controls="side-chat-pane" className={mobilePane === "side" ? "active" : ""} onClick={() => setMobilePane("side")}>{teamMember ? teamMemberName(teamMember) : "Side Chat"}</button></div></div>}
+        {sideThreadId && <div className="compact-workspace-header">
+          <div className="mobile-pane-tabs" role="group" aria-label="选择聊天面板">
+            <button type="button" aria-pressed={mobilePane === "main"} aria-controls="main-session-pane" onClick={() => setMobilePane("main")}>{teamMember ? "群聊" : "主会话"}</button>
+            <button type="button" aria-pressed={mobilePane === "side"} aria-controls="side-chat-pane" onClick={() => setMobilePane("side")}>{teamMember ? teamMemberName(teamMember) : "侧聊"}</button>
+          </div>
+        </div>}
         <div id="main-session-pane" className={`main-pane ${mobilePane === "main" ? "mobile-active" : ""}`}>{selected?.members && selectedProject ? <TeamPane key={selected.threadId} team={selected} project={selectedProject} selectedId={teamMember?.threadId} onOpen={threadId => {
           setDetail({ teamId: selected.threadId, threadId });
           setMobilePane("side");

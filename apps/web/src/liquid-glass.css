@@ -67,7 +67,8 @@
   -webkit-backdrop-filter: var(--glass-filter);
   backdrop-filter: var(--glass-filter);
 }
-:root[data-appearance="glass"] .sidebar-top { padding: 14px 13px 12px; }
+:root[data-appearance="glass"] .compact-workspace-header { top: 4px; }
+:root[data-appearance="glass"] .sidebar-top { padding-top: 6px; }
 :root[data-appearance="glass"] :is(.new-session-button, .header-button, .mobile-sidebar-toggle, .send-button) { border-radius: 999px; }
 :root[data-appearance="glass"] .session-header-actions > .icon-button,
 :root[data-appearance="glass"] .composer-toolbar :is(.settings-select-trigger, .service-tier-toggle, .schedule-trigger, .attachment-picker, .delivery-mode-toggle, .send-button, .stop-button) { border-radius: 999px; }
@@ -93,9 +94,9 @@
 :root[data-appearance="glass"] .session-row-shell.active .session-title { color: var(--accent); }
 :root[data-appearance="glass"] .session-row-shell:hover .session-row-content { background: var(--surface-hover); }
 :root[data-appearance="glass"] .session-header {
-  margin: 10px 12px 0;
-  padding-inline: 12px;
-  height: 48px;
+  margin: 6px 8px 0;
+  padding-inline: var(--switch-end, 12px) 12px;
+  height: 40px;
   border: 1px solid var(--glass-edge);
   border-radius: 16px;
   background: var(--glass-sheen), var(--glass-fill);
@@ -147,9 +148,10 @@
   :root[data-appearance="glass"] .app-shell { padding: 0; }
   :root[data-appearance="glass"] .workspace { border: 0; border-radius: 0; }
   :root[data-appearance="glass"] .sidebar { border-radius: 0 22px 22px 0; }
-  :root[data-appearance="glass"] .session-header { margin: 5px 5px 0; padding-left: 44px; height: 52px; }
+  :root[data-appearance="glass"] .compact-workspace-header { top: 2px; }
+  :root[data-appearance="glass"] .session-header { margin: 4px 5px 0; padding-inline: calc(var(--switch-end, 50px) - 6px) 6px; }
   :root[data-appearance="glass"] .composer-wrap { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
-  :root[data-appearance="glass"] .mobile-sidebar-toggle { background: var(--glass-floating); }
+  :root[data-appearance="glass"] .mobile-sidebar-toggle { top: 7px; background: var(--glass-floating); }
 }
 
 /* No new continuous animation. Existing reduced-motion rules remain in force. */

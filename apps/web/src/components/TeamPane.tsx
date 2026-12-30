@@ -155,8 +155,8 @@ export function TeamPane({ team, project, selectedId, onOpen }: {
   const canSend = !savingModel && connected && project.available && !!draft.trim() && !send.isPending && !stop.isPending;
   const error = history.error ?? send.error ?? stop.error;
   return <section className="session-pane team-pane">
-    <header className="session-header"><div className="breadcrumb"><span className="breadcrumb-project">{project.name}</span>
-      <span className="breadcrumb-separator">/</span><UsersThree size={17} /><strong>{team.title}</strong></div>
+    <header className="session-header"><div className="breadcrumb">
+      <UsersThree size={17} /><strong data-tooltip={team.title}>{team.title}</strong></div>
       <span className="header-spacer" />
       <Popover.Root>
         <Popover.Trigger asChild><button className="header-status team-members-trigger" data-tooltip="群成员设置">

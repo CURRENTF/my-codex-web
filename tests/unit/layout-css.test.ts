@@ -115,17 +115,15 @@ describe("viewport layout CSS", () => {
     expect(styles).toMatch(/@container session-pane \(max-width: 760px\)[\s\S]*\.goal-bar \{ width: 32px; max-width: 32px; flex: 0 0 32px; \}/);
   });
 
-  it("keeps long Project and Session labels aligned on one header row", () => {
-    expect(sessionPaneSource).toContain('className="breadcrumb-project" data-tooltip={projectLabel}');
-    expect(sessionPaneSource).toContain('className="breadcrumb-separator" aria-hidden="true"');
+  it("keeps just the Session title on one header row without displacing status", () => {
+    expect(sessionPaneSource).toContain('<strong data-tooltip={title}>{title}</strong>');
+    expect(sessionPaneSource).not.toMatch(/breadcrumb-project|breadcrumb-separator|session-backend-label/);
     expect(rule(".breadcrumb")).toContain("flex: 0 1 auto");
     expect(rule(".breadcrumb")).toContain("overflow: hidden");
     expect(rule(".breadcrumb")).toContain("white-space: nowrap");
-    expect(rule(".breadcrumb-project")).toContain("text-overflow: ellipsis");
-    expect(rule(".breadcrumb-project")).toContain("white-space: nowrap");
+    expect(rule(".breadcrumb strong")).toContain("white-space: nowrap");
     expect(rule(".breadcrumb strong")).toContain("text-overflow: ellipsis");
     expect(rule(".header-status")).toContain("flex: 0 0 auto");
-    expect(styles).toMatch(/@container session-pane \(max-width: 640px\)[\s\S]*\.breadcrumb-project, \.breadcrumb-separator \{ display: none; \}/);
   });
 
   it("groups the empty Session state into icon, copy, and action spacing", () => {
@@ -151,11 +149,12 @@ describe("viewport layout CSS", () => {
     expect(appSource).toContain('aria-pressed={mobilePane === "side"} aria-controls="side-chat-pane"');
     expect(appSource).toContain('id="main-session-pane"');
     expect(appSource).toContain('id="side-chat-pane"');
-    expect(styles).toMatch(/@container workspace \(max-width: 1100px\)[\s\S]*\.compact-workspace-header \{[^}]*background: var\(--bg\);/);
-    expect(styles).toMatch(/@container workspace \(max-width: 1100px\)[\s\S]*\.mobile-pane-tabs button \{[^}]*background: transparent;[^}]*color: var\(--text-soft\);/);
-    expect(styles).toMatch(/@container workspace \(max-width: 1100px\)[\s\S]*\.mobile-pane-tabs button\.active \{[^}]*background: var\(--accent-soft\);[^}]*color: color-mix\(in srgb, var\(--accent\) 72%, var\(--text\)\);/);
-    expect(styles).toMatch(/@media \(max-width: 1100px\)[\s\S]*\.mobile-pane-tabs button\.active \{[^}]*background: var\(--accent-soft\);/);
-    expect(styles).not.toMatch(/\.mobile-pane-tabs button\.active \{[^}]*box-shadow:/);
+    expect(styles).toMatch(/@container workspace \(width < 785px\)[\s\S]*\.mobile-pane-tabs \{[^}]*background: var\(--bg\);/);
+    expect(rule(".mobile-pane-tabs button")).toContain("background: transparent");
+    expect(rule(".mobile-pane-tabs button")).toContain("color: var(--text-soft)");
+    expect(rule(".mobile-pane-tabs::before")).toContain("background: var(--accent-soft)");
+    expect(rule(".mobile-pane-tabs::before")).not.toContain("box-shadow:");
+    expect(rule('.mobile-pane-tabs button[aria-pressed="true"]')).toContain("color: color-mix(in srgb, var(--accent) 72%, var(--text))");
   });
 
   it("keeps the delivery-mode switch compact and visibly stateful", () => {
