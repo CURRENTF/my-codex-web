@@ -1,11 +1,17 @@
 import { useState } from "react";
-import { useQueries, type QueryClient } from "@tanstack/react-query";
+import { skipToken, useQueries, useQuery, type QueryClient } from "@tanstack/react-query";
 import type { SessionSummary, TeamMessage } from "@codex-web/shared-types";
 import { reconcileAgentMessageHistory } from "@codex-web/shared-types";
 import { api, ApiError, type SessionPayload } from "../../lib/api";
 import { mergeSessionSnapshot } from "./live-session";
 import { patchCachedSessionSummary } from "./session-summary-cache";
-import { readSessionHistory, reconstructSession, removeSessionHistory, writeSessionHistory, type SessionSync } from "./session-history-cache";
+import { readSessionHistory, reconstructSession, removeSessionHistory, writeSessionHistory, type HistoryCacheNotice, type SessionSync } from "./session-history-cache";
+
+const cacheNoticeKey = (threadId: string) => ["history-cache-notice", threadId];
+
+export function useHistoryCacheNotice(threadId: string) {
+  return useQuery<HistoryCacheNotice>({ queryKey: cacheNoticeKey(threadId), queryFn: skipToken }).data;
+}
 
 export async function fetchMergedSession(
   client: QueryClient,
@@ -41,7 +47,9 @@ export async function fetchMergedSession(
     if (summaries.length && summaries.every((row) => activityAt > row.updatedAt)) {
       patchCachedSessionSummary(client, threadId, { updatedAt: activityAt });
     }
-    if (response.sync) void writeSessionHistory(threadId, incoming, response.sync);
+    if (response.sync) void writeSessionHistory(threadId, incoming, response.sync, cached).then((notice) => {
+      if (notice) client.setQueryData(cacheNoticeKey(threadId), notice);
+    });
     const current = client.getQueryData<SessionPayload>(key);
     // Preserve concurrent events and live turns, including terminal notifications
     // ahead of a stale in-progress snapshot. Stable history remains authoritative.

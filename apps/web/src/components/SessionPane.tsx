@@ -22,7 +22,7 @@ import { TextInputDialog } from "./ActionDialog";
 import { ContextUsageIndicator } from "./ContextUsageIndicator";
 import { SessionCost } from "./SessionCost";
 import { GoalBar } from "./GoalBar";
-import { HistorySyncStatus } from "./HistorySyncStatus";
+import { HistoryCacheToast, HistorySyncStatus } from "./HistorySyncStatus";
 import { PendingBanner } from "./PendingBanner";
 import { StatusIcon, statusText } from "./StatusIcon";
 import { SubagentStatus } from "./SubagentStatus";
@@ -203,6 +203,7 @@ export function SessionPane({ threadId, project, projects, models, sessions = []
         <DropdownMenu.Item className="menu-item" disabled={sessionDisconnected || rename.isPending} onSelect={() => { rename.reset(); setRenameName(title); setRenameOpen(true); }}>重命名</DropdownMenu.Item><DropdownMenu.Sub><DropdownMenu.SubTrigger className="menu-item" disabled={hasActiveTurn || sessionDisconnected}>移动到 Project</DropdownMenu.SubTrigger><DropdownMenu.Portal><DropdownMenu.SubContent className="menu-content" sideOffset={6}>{projects.map((candidate) => <DropdownMenu.Item key={candidate.id} className="menu-item" disabled={candidate.id === project.id || !candidate.available} onSelect={() => move.mutate(candidate.id)}>{candidate.name}</DropdownMenu.Item>)}</DropdownMenu.SubContent></DropdownMenu.Portal></DropdownMenu.Sub><DropdownMenu.Item className="menu-item" disabled={!supportsFork || !latestCompletedTurnId || !branchActionsAvailable} onSelect={() => void requestFork(latestCompletedTurnId, "after")}><GitFork size={14} />Fork 当前最新位置</DropdownMenu.Item><DropdownMenu.Separator className="menu-separator" /><DropdownMenu.Item className="menu-item danger-item" disabled={hasActiveTurn || linkedSideChatActive || sessionDisconnected} onSelect={() => archive.mutate()}>归档</DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>}
       </div>
     </header>
+    <HistoryCacheToast threadId={threadId} />
     <PendingBanner threadId={threadId} />
     <div className="session-notices">
       <HistorySyncStatus query={query} />

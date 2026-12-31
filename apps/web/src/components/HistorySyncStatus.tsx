@@ -1,8 +1,28 @@
 import { SpinnerGap, WarningCircle, WifiSlash } from "@phosphor-icons/react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { HISTORY_LIMIT_MIB } from "../features/session/session-history-gzip";
+import { useHistoryCacheNotice } from "../features/session/session-query";
+import { appStorageKey } from "../lib/app-base";
+import { Toast } from "./Toast";
 
 type HistoryQuery = Pick<UseQueryResult, "data" | "fetchStatus" | "failureReason" | "refetch">;
+
+const cacheMessages = {
+  "too-large": `此对话压缩后超过 ${HISTORY_LIMIT_MIB} MiB，未缓存最新内容。刷新后需要重新加载。`,
+  evicted: `对话缓存超过 ${HISTORY_LIMIT_MIB} MiB，已清理较早的本地缓存。`,
+  quota: "浏览器存储空间不足，未缓存最新内容。刷新后需要重新加载。",
+};
+
+export function HistoryCacheToast({ threadId }: { threadId: string }) {
+  const notice = useHistoryCacheNotice(threadId);
+  if (!notice) return null;
+  const key = appStorageKey(notice === "too-large" ? `history-limit:${threadId}` : `history-cache:${notice}`);
+  return <Toast key={key} onceKey={key} durationMs={6000}>
+    <WarningCircle size={16} weight="fill" aria-hidden="true" />
+    <span>{cacheMessages[notice]}</span>
+  </Toast>;
+}
 
 function BackgroundSync() {
   // A quick background read should not move the conversation.

@@ -1,5 +1,6 @@
 import type { SessionPayload } from "../../lib/api";
 import { appStorageKey } from "../../lib/app-base";
+import { compressHistory, decompressHistory, HISTORY_LIMIT_BYTES, type CompressedHistory } from "./session-history-gzip";
 
 export interface SessionSync {
   version: 1;
@@ -9,9 +10,11 @@ export interface SessionSync {
   itemPrefix?: { count: number; hash: string };
   retainedItems?: number;
 }
-export interface CachedSession { id: string; payload: SessionPayload; sync: SessionSync; touchedAt: number; bytes: number }
+interface HistoryMetadata { id: string; touchedAt: number; bytes: number }
+interface StoredSession extends HistoryMetadata { sync: SessionSync; compressed: CompressedHistory; rawBytes: number }
+export interface CachedSession extends HistoryMetadata { payload: SessionPayload; sync: SessionSync; compressed?: CompressedHistory }
+export type HistoryCacheNotice = "too-large" | "evicted" | "quota";
 const MAX_ENTRIES = 20;
-const MAX_BYTES = 50 * 1024 * 1024;
 const MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 const memory = new Map<string, CachedSession>();
 let lastWrite = 0;
@@ -55,10 +58,13 @@ function openDatabase(): Promise<IDBDatabase | null> {
 }
 function remember(entry: CachedSession) {
   memory.delete(entry.id);
+  // Limit decoded data separately. A large snapshot can fit on disk even
+  // when we shouldn't pin the whole thing in RAM after leaving the pane.
+  if (entry.bytes > HISTORY_LIMIT_BYTES) return;
   memory.set(entry.id, entry);
   let bytes = [...memory.values()].reduce((sum, value) => sum + value.bytes, 0);
   for (const [id, value] of memory) {
-    if (memory.size <= MAX_ENTRIES && bytes <= MAX_BYTES) break;
+    if (memory.size <= MAX_ENTRIES && bytes <= HISTORY_LIMIT_BYTES) break;
     memory.delete(id); bytes -= value.bytes;
   }
 }
@@ -67,49 +73,82 @@ export async function readSessionHistory(id: string): Promise<CachedSession | un
   if (cached && Date.now() - cached.touchedAt < MAX_AGE) { remember(cached); return cached; }
   const db = await openDatabase();
   if (!db) return undefined;
-  return new Promise((resolve) => {
-    try {
+  try {
+    const stored = await new Promise<StoredSession | CachedSession | undefined>((resolve) => {
       const request = db.transaction("sessions").objectStore("sessions").get(id);
       request.onerror = () => resolve(undefined);
-      request.onsuccess = () => {
-        const entry = request.result as CachedSession | undefined;
-        if (!entry || entry.sync?.version !== 1 || entry.payload?.thread?.id !== id || !Array.isArray(entry.payload.thread.turns) || entry.sync.prefixCount > entry.payload.thread.turns.length || Date.now() - entry.touchedAt > MAX_AGE) return resolve(undefined);
-        remember(entry); resolve(entry);
-      };
-    } catch { resolve(undefined); }
-  });
+      request.onsuccess = () => resolve(request.result);
+    });
+    if (!stored || stored.sync?.version !== 1 || Date.now() - stored.touchedAt > MAX_AGE) return;
+    // Existing v1 entries hold a plain payload. Migrate on the next successful sync.
+    const entry = "payload" in stored ? stored : {
+      ...stored, bytes: stored.rawBytes, payload: await decompressHistory(stored.compressed),
+    };
+    if (entry.payload?.thread?.id !== id || !Array.isArray(entry.payload.thread.turns) || entry.sync.prefixCount > entry.payload.thread.turns.length) return;
+    remember(entry);
+    return entry;
+  } catch { return undefined; } // Unreadable storage never blocks a network fetch.
 }
-export async function writeSessionHistory(id: string, payload: SessionPayload, sync: SessionSync): Promise<void> {
-  // Budget the UTF-8 payload. Long command logs are predominantly ASCII.
-  const bytes = new Blob([JSON.stringify(payload)]).size;
-  if (bytes > MAX_BYTES) return;
+export async function writeSessionHistory(
+  id: string, payload: SessionPayload, sync: SessionSync, previous?: CachedSession,
+): Promise<HistoryCacheNotice | undefined> {
   lastWrite = Math.max(Date.now(), lastWrite + 1);
-  const entry = { id, payload, sync, touchedAt: lastWrite, bytes };
+  const entry: CachedSession = { id, payload, sync, touchedAt: lastWrite, bytes: 0 };
   remember(entry);
-  const db = await openDatabase();
-  if (!db) return;
-  await new Promise<void>((resolve) => {
+  // A newer sync or archive can supersede this write while gzip is running.
+  const isCurrent = () => memory.get(id) === entry;
+  try {
+    const db = await openDatabase();
+    if (!isCurrent()) return;
+    if (!db || typeof CompressionStream === "undefined" || typeof DecompressionStream === "undefined") {
+      entry.bytes = new Blob([JSON.stringify(payload)]).size;
+      remember(entry);
+      return;
+    }
+    const retained = payload.thread.turns.slice(0, sync.retainedCount)
+      .reduce((count, turn) => count + turn.items.length, sync.retainedItems ?? 0);
+    const packed = await compressHistory(payload, previous?.compressed, retained, isCurrent);
+    if (!isCurrent()) return;
+    if (!packed) {
+      memory.delete(id);
+      return "too-large";
+    }
+    entry.bytes = packed.rawBytes;
+    entry.compressed = packed.compressed;
+    remember(entry);
+    return persistHistory(db, { id, sync, touchedAt: entry.touchedAt, ...packed });
+  } catch {
+    if (isCurrent()) memory.delete(id);
+    return;
+  }
+}
+
+function persistHistory(db: IDBDatabase, entry: StoredSession): Promise<HistoryCacheNotice | undefined> {
+  return new Promise((resolve) => {
     try {
+      let notice: HistoryCacheNotice | undefined;
       const tx = db.transaction(["sessions", "metadata"], "readwrite");
-      tx.oncomplete = () => resolve(); tx.onerror = tx.onabort = () => resolve();
+      tx.oncomplete = () => resolve(notice);
+      tx.onabort = () => resolve(tx.error?.name === "QuotaExceededError" ? "quota" : undefined);
       const store = tx.objectStore("sessions");
       store.put(entry);
       const metadata = tx.objectStore("metadata");
-      metadata.put({ id, touchedAt: entry.touchedAt, bytes });
+      metadata.put({ id: entry.id, touchedAt: entry.touchedAt, bytes: entry.bytes });
       // Eviction reads only small metadata records, never all cached histories.
       const request = metadata.getAll();
       request.onsuccess = () => {
-        const entries = (request.result as Pick<CachedSession, "id" | "touchedAt" | "bytes">[]).sort((a, b) => b.touchedAt - a.touchedAt);
+        const entries = (request.result as HistoryMetadata[]).sort((a, b) => b.touchedAt - a.touchedAt);
         let total = 0;
         entries.forEach((value, index) => {
           total += value.bytes;
-          if (index >= MAX_ENTRIES || total > MAX_BYTES || Date.now() - value.touchedAt > MAX_AGE) {
+          if (total > HISTORY_LIMIT_BYTES) notice = "evicted";
+          if (index >= MAX_ENTRIES || total > HISTORY_LIMIT_BYTES || Date.now() - value.touchedAt > MAX_AGE) {
             store.delete(value.id);
             metadata.delete(value.id);
           }
         });
       };
-    } catch { resolve(); }
+    } catch { resolve(undefined); }
   });
 }
 export async function removeSessionHistory(id: string): Promise<void> {

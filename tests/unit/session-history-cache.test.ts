@@ -86,6 +86,25 @@ describe("persistent session history", () => {
     expect(active.items[2]).toMatchObject({ text: "start" });
   });
 
+  it("restores the updated tail and original turn boundaries after a compressed incremental sync", async () => {
+    const cache = await import("../../apps/web/src/features/session/session-history-cache");
+    const data = payload("long");
+    const items = Array.from({ length: 300 }, (_, i) => ({ id: String(i), type: "agentMessage" as const, text: `记录 ${i}` }));
+    data.thread.turns.push({ ...data.thread.turns[0]!, id: "active", status: "inProgress", items });
+    const { sync } = sessionSyncResponse(data);
+    await cache.writeSessionHistory("long", data, sync);
+    const cached = await cache.readSessionHistory("long");
+    const latest = structuredClone(data);
+    const turn = latest.thread.turns[1]!;
+    turn.status = "completed";
+    turn.items.splice(-1, 1, { id: "299", type: "agentMessage", text: "最终回复" });
+    const delta = sessionSyncResponse(latest, sync.prefixCount, sync.prefixHash, sync.itemPrefix!.count, sync.itemPrefix!.hash);
+    await cache.writeSessionHistory("long", cache.reconstructSession(delta, cached), delta.sync, cached);
+    vi.resetModules();
+    const fresh = await import("../../apps/web/src/features/session/session-history-cache");
+    expect((await fresh.readSessionHistory("long"))?.payload).toEqual(latest);
+  });
+
   it("bounds disk entries and expires old history", async () => {
     const cache = await import("../../apps/web/src/features/session/session-history-cache");
     for (let index = 0; index < 22; index++) {
