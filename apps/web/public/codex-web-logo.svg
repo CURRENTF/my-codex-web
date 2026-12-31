@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Codex Web">
+  <defs>
+    <linearGradient id="ribbon" gradientUnits="userSpaceOnUse" x1="23" y1="107" x2="239" y2="32">
+      <stop stop-color="#00dcfa"/>
+      <stop offset=".29" stop-color="#006bff"/>
+      <stop offset=".53" stop-color="#0039f6"/>
+      <stop offset="1" stop-color="#00aaff"/>
+    </linearGradient>
+    <linearGradient id="spine" gradientUnits="userSpaceOnUse" x1="104" y1="82" x2="36" y2="222">
+      <stop stop-color="#001299"/>
+      <stop offset=".46" stop-color="#003ffc"/>
+      <stop offset=".7" stop-color="#0037ef"/>
+      <stop offset="1" stop-color="#000bbb"/>
+    </linearGradient>
+    <radialGradient id="base" gradientUnits="userSpaceOnUse" cx="182" cy="180" r="115">
+      <stop stop-color="#007aff"/>
+      <stop offset=".58" stop-color="#004eff" stop-opacity=".65"/>
+      <stop offset="1" stop-color="#003aff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cursor" gradientUnits="userSpaceOnUse" x1="171" y1="228" x2="240" y2="187">
+      <stop stop-color="#005fff"/>
+      <stop offset="1" stop-color="#00b0ff"/>
+    </linearGradient>
+    <path id="body" d="M20 137C25 114 32 103 45 94L94 65L101 79Q98 81 95 89L70 176Q67 187 78 187H174Q180 187 177 192L158 224Q155.6 228 151 228H59C24 228 6 201 13.6 169Z"/>
+  </defs>
+  <use href="#body" fill="url(#spine)"/>
+  <use href="#body" fill="url(#base)"/>
+  <path fill="url(#ribbon)" d="M20 137C23 122 27 109 37 93L56 63C70 41 85 28 106 28H240Q246 28 242.5 33L214 74Q210.5 79 205 79H101C97 79 93 80 87 83.5L35 114C26 119 22 127 20 137Z"/>
+  <path fill="url(#cursor)" d="M194 187H236Q242 187 240 193L232 221Q230 228 224 228H172Q167 228 170 223L189 191Q191.4 187 194 187Z"/>
+</svg>
