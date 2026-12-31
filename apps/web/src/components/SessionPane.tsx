@@ -1,6 +1,6 @@
 import { sessionBackend, backendCapabilities, BACKEND_IDS, BACKEND_LABELS, type BackendId } from "@codex-web/shared-types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DotsThree, GitFork, PencilSimple, ShieldWarning, SidebarSimple, SpinnerGap, Target, TerminalWindow, WarningCircle, X } from "@phosphor-icons/react";
+import { ArrowClockwise, DotsThree, GitFork, PencilSimple, ShieldWarning, SidebarSimple, SpinnerGap, Target, TerminalWindow, WarningCircle, X } from "@phosphor-icons/react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -22,6 +22,7 @@ import { TextInputDialog } from "./ActionDialog";
 import { ContextUsageIndicator } from "./ContextUsageIndicator";
 import { SessionCost } from "./SessionCost";
 import { GoalBar } from "./GoalBar";
+import { HistorySyncStatus } from "./HistorySyncStatus";
 import { PendingBanner } from "./PendingBanner";
 import { StatusIcon, statusText } from "./StatusIcon";
 import { SubagentStatus } from "./SubagentStatus";
@@ -70,7 +71,7 @@ export function SessionPane({ threadId, project, projects, models, sessions = []
   const queryClient = useQueryClient(); const restorePrefill = useAppStore((state) => state.restorePrefill);
   const reconcileOptimisticUserMessages = useAppStore((state) => state.reconcileOptimisticUserMessages);
   const removeQueuedSubmission = useAppStore((state) => state.removeQueuedSubmission);
-  const query = useQuery({ queryKey: ["session", threadId], queryFn: ({ signal }) => fetchMergedSession(queryClient, threadId, signal), refetchInterval: false, retry: sideChat ? false : 2 });
+  const query = useQuery({ queryKey: ["session", threadId], queryFn: ({ signal }) => fetchMergedSession(queryClient, threadId, signal), refetchOnWindowFocus: true, retry: sideChat ? false : 2 });
   const liveRuntime = useAppStore((state) => state.runtimes[threadId]); const connectionState = useAppStore((state) => state.connectionState); const payload = query.data;
   const backend = sessionBackend(threadId);
   const { codexFeatures, fork: supportsFork, sideChat: supportsSideChat } = backendCapabilities(backend);
@@ -165,7 +166,7 @@ export function SessionPane({ threadId, project, projects, models, sessions = []
     if (!canReconcileOptimistic) return;
     reconcileOptimisticUserMessages(threadId, confirmedClientUserMessageIds(turns));
   }, [canReconcileOptimistic, reconcileOptimisticUserMessages, threadId, turns]);
-  const latestCompletedTurnId = useMemo(() => [...turns].reverse().find((turn) => turn.status === "completed")?.id ?? null, [turns]);
+  const latestCompletedTurnId = turns.findLast((turn) => turn.status === "completed")?.id ?? null;
   const latestTurn = turns.at(-1);
   const hasActiveTurn = state === "running" || state === "waitingForInput";
   const activeStartedAt = hasActiveTurn ? turns.findLast((turn) =>
@@ -173,8 +174,13 @@ export function SessionPane({ threadId, project, projects, models, sessions = []
   const retryBlocked = pendingSubmission || runtime?.uncertainTurnStart || composerState === "disconnected" || !project.available || changeBackend.isPending;
   const sessionDisconnected = state === "disconnected";
   const branchActionsAvailable = canBranchSession(project.available, composerState);
-  if (query.isLoading) return <div className="pane-loading"><div className="header-skeleton" /><div className="timeline-skeleton"><i /><i /><i /></div></div>;
-  if (!payload || (query.isError && query.error instanceof ApiError && [401, 403, 404].includes(query.error.status))) return <div className="pane-error"><TerminalWindow size={28} /><h2>{teamDetail ? "无法加载工作详情" : sideChat ? "Side Chat 已不可用" : "无法打开 Session"}</h2><p>{query.error?.message ?? (teamDetail ? "工作详情暂不可用" : "Session 不可用")}</p><div className="pane-error-actions"><button className="button secondary" onClick={() => query.refetch()}>重试</button>{sideChat && onCloseSideChat && <button className="button danger-ghost" onClick={onCloseSideChat}>{closeLabel}</button>}</div></div>;
+  if (query.isPending) return <div className="pane-loading">
+    <HistorySyncStatus query={query} />
+    <div className="timeline-skeleton" aria-hidden="true"><i /><i /><i /></div>
+    {sideChat && onCloseSideChat && <button className="button secondary" onClick={onCloseSideChat}>{closeLabel}</button>}
+  </div>;
+  const historyError = query.error ?? (query.fetchStatus === "idle" ? query.failureReason : null);
+  if (!payload || (historyError instanceof ApiError && [401, 403, 404].includes(historyError.status))) return <div className="pane-error"><TerminalWindow size={28} /><h2>{teamDetail ? "无法加载工作详情" : sideChat ? "Side Chat 已不可用" : "无法打开 Session"}</h2><p>{historyError?.message ?? (teamDetail ? "工作详情暂不可用" : "Session 不可用")}</p><div className="pane-error-actions"><button className="button secondary" onClick={() => query.refetch()}>重试</button>{sideChat && onCloseSideChat && <button className="button danger-ghost" onClick={onCloseSideChat}>{closeLabel}</button>}</div></div>;
   return <section className={`session-pane ${sideChat ? "side-chat-pane" : ""}`}>
     <header className="session-header"><div className="breadcrumb" data-member-tone={memberIndex >= 0 ? memberTone(memberIndex) : undefined}>
       {memberIndex >= 0 && <TeamMemberMark index={memberIndex} />}
@@ -192,12 +198,14 @@ export function SessionPane({ threadId, project, projects, models, sessions = []
       {!sideChat && <a className="header-button" aria-label="在 Code View 中打开" href={codeViewUrl(payload.thread.cwd)} target="_blank" rel="noreferrer" data-tooltip="在 Code View 中打开"><TerminalWindow size={16} /></a>}
       {!sideChat && <ForkTreeButton sessions={sessions} threadId={threadId} onOpen={onOpenThread} />}
       {sideChat && !teamDetail && <SideChatExport thread={payload.thread} project={project.name} />}
-      {sideChat ? <button className="icon-button" onClick={onCloseSideChat} aria-label={closeLabel}><X size={17} /></button> : <DropdownMenu.Root><DropdownMenu.Trigger asChild><button className="icon-button" aria-label="更多" data-tooltip="更多"><DotsThree size={20} weight="bold" /></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content className="menu-content" sideOffset={5} align="end"><DropdownMenu.Item className="menu-item" disabled={sessionDisconnected || rename.isPending} onSelect={() => { rename.reset(); setRenameName(title); setRenameOpen(true); }}>重命名</DropdownMenu.Item><DropdownMenu.Sub><DropdownMenu.SubTrigger className="menu-item" disabled={hasActiveTurn || sessionDisconnected}>移动到 Project</DropdownMenu.SubTrigger><DropdownMenu.Portal><DropdownMenu.SubContent className="menu-content" sideOffset={6}>{projects.map((candidate) => <DropdownMenu.Item key={candidate.id} className="menu-item" disabled={candidate.id === project.id || !candidate.available} onSelect={() => move.mutate(candidate.id)}>{candidate.name}</DropdownMenu.Item>)}</DropdownMenu.SubContent></DropdownMenu.Portal></DropdownMenu.Sub><DropdownMenu.Item className="menu-item" disabled={!supportsFork || !latestCompletedTurnId || !branchActionsAvailable} onSelect={() => void requestFork(latestCompletedTurnId, "after")}><GitFork size={14} />Fork 当前最新位置</DropdownMenu.Item><DropdownMenu.Separator className="menu-separator" /><DropdownMenu.Item className="menu-item danger-item" disabled={hasActiveTurn || linkedSideChatActive || sessionDisconnected} onSelect={() => archive.mutate()}>归档</DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>}
+      {sideChat ? <button className="icon-button" onClick={onCloseSideChat} aria-label={closeLabel}><X size={17} /></button> : <DropdownMenu.Root><DropdownMenu.Trigger asChild><button className="icon-button" aria-label="更多" data-tooltip="更多"><DotsThree size={20} weight="bold" /></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content className="menu-content" sideOffset={5} align="end">
+        <DropdownMenu.Item className="menu-item" disabled={query.fetchStatus !== "idle"} onSelect={() => void query.refetch({ cancelRefetch: false })}><ArrowClockwise size={14} />刷新消息</DropdownMenu.Item>
+        <DropdownMenu.Item className="menu-item" disabled={sessionDisconnected || rename.isPending} onSelect={() => { rename.reset(); setRenameName(title); setRenameOpen(true); }}>重命名</DropdownMenu.Item><DropdownMenu.Sub><DropdownMenu.SubTrigger className="menu-item" disabled={hasActiveTurn || sessionDisconnected}>移动到 Project</DropdownMenu.SubTrigger><DropdownMenu.Portal><DropdownMenu.SubContent className="menu-content" sideOffset={6}>{projects.map((candidate) => <DropdownMenu.Item key={candidate.id} className="menu-item" disabled={candidate.id === project.id || !candidate.available} onSelect={() => move.mutate(candidate.id)}>{candidate.name}</DropdownMenu.Item>)}</DropdownMenu.SubContent></DropdownMenu.Portal></DropdownMenu.Sub><DropdownMenu.Item className="menu-item" disabled={!supportsFork || !latestCompletedTurnId || !branchActionsAvailable} onSelect={() => void requestFork(latestCompletedTurnId, "after")}><GitFork size={14} />Fork 当前最新位置</DropdownMenu.Item><DropdownMenu.Separator className="menu-separator" /><DropdownMenu.Item className="menu-item danger-item" disabled={hasActiveTurn || linkedSideChatActive || sessionDisconnected} onSelect={() => archive.mutate()}>归档</DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>}
       </div>
     </header>
     <PendingBanner threadId={threadId} />
     <div className="session-notices">
-      {query.isError && <div className="session-sync-warning" role="status"><WarningCircle size={15} weight="fill" /><span>显示已缓存的历史，同步失败：{query.error.message}</span><button className="button secondary" onClick={() => void query.refetch()}>重试</button></div>}
+      <HistorySyncStatus query={query} />
       {/* Turn errors live in Timeline; reserve top notices for operation failures. */}
       {!project.available && <div className="session-action-error" role="alert"><WarningCircle size={15} weight="fill" /><span>Project 目录不可用。恢复目录后重新扫描即可继续。</span></div>}
       <div ref={setErrorTarget} className="session-operation-errors" />

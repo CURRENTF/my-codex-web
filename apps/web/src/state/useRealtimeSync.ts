@@ -110,7 +110,12 @@ export function useRealtimeSync({
         }
       }
       if (["turn.started", "turn.completed", "turn.error", "item.upserted", "item.delta", "goal.updated", "goal.cleared", "session.settings.updated"].includes(event.type) && event.threadId) {
-        client.setQueryData<SessionPayload>(["session", event.threadId], (current) => applySessionEvent(current, event, liveDeltas));
+        client.setQueryData<SessionPayload>(["session", event.threadId], (current) => {
+          const next = applySessionEvent(current, event, liveDeltas);
+          // Text deltas already reached the item subscriber. A no-op write here
+          // would also reset the history's freshness and clear a sync error.
+          return next === current ? undefined : next;
+        });
       }
       if (event.type === "sessions.rescanned") void client.invalidateQueries({ queryKey: ["sessions"] });
     };

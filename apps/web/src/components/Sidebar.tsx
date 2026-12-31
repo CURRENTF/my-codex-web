@@ -3,12 +3,13 @@ import { SessionCostSetting } from "./SessionCost";
 import * as Popover from "@radix-ui/react-popover";
 import { useComposerPreferences } from "../features/composer/composer-preferences";
 import { useAppearancePreferences } from "../lib/appearance-preferences";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { Alarm, Archive, ArrowClockwise, Bell, BellSlash, CaretRight, ClockCounterClockwise, DotsThree, DotsThreeCircle, Folder, FolderOpen, Gear, GitFork, MagnifyingGlass, PencilSimple, Plus, PushPin, Target, UsersThree, WarningCircle, X } from "@phosphor-icons/react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { ModelOption, Preferences, Project, RuntimeState, SessionSummary } from "@codex-web/shared-types";
 import { api, newClientRequestId, type SessionPayload } from "../lib/api";
+import { useEventCallback } from "../lib/use-event-callback";
 import { codeViewUrl } from "../features/code-view/code-view-url";
 import { optimisticallyRenameSession, patchCachedSessionSummary } from "../features/session/session-summary-cache";
 import { sortSidebarSessions } from "../features/session/sidebar-session-order";
@@ -46,17 +47,17 @@ export function SessionStatusMenuIcon({ state, scheduledPollingEnabled = false }
   </span>;
 }
 
-function SessionRow({ session, active, compact, projectName, detailProjectName, now, revealed, busy, onReveal, onOpen, onPin, onRename, onArchive }: {
+const SessionRow = memo(function SessionRow({ session, active, compact, projectName, detailProjectName, now, revealed, busy, onReveal, onOpen, onPin, onRename, onArchive }: {
   session: SessionSummary; active: boolean; compact: boolean; projectName?: string; detailProjectName?: string; now: number; revealed: boolean; busy: boolean;
   onReveal(threadId: string | null): void; onOpen(threadId: string): void; onPin(session: SessionSummary): void; onRename(session: SessionSummary): void; onArchive(session: SessionSummary): void;
 }) {
-  const liveRuntime = useAppStore((state) => state.runtimes[session.threadId]);
+  const liveState = useAppStore((state) => state.runtimes[session.threadId]?.state);
   const connectionState = useAppStore((state) => state.connectionState);
   const codexConnectionState = useAppStore((state) => state.codexConnectionState);
   const connectionUnavailable = connectionState !== "connected" || (sessionBackend(session.threadId) === "codex" && codexConnectionState !== "connected");
   const teamState = useAppStore(state => session.members && (["waitingForInput", "running", "failed", "justFinished"] as const)
     .find(status => session.members!.some(m => state.runtimes[m.threadId]?.state === status)));
-  const runtimeState = teamState ?? liveRuntime?.state ?? session.runtimeState;
+  const runtimeState = teamState ?? liveState ?? session.runtimeState;
   const displayedState = connectionUnavailable ? undefined : runtimeState;
   const statusLabel = displayedState ? statusText(displayedState) : undefined;
   const statusDetails = [statusLabel, session.scheduledPollingEnabled && "定时轮询已启用", "更多操作"].filter(Boolean);
@@ -124,7 +125,7 @@ function SessionRow({ session, active, compact, projectName, detailProjectName, 
       </div>
     </div>
   </div>;
-}
+});
 
 export interface SidebarProps {
   models?: ModelOption[];
@@ -187,7 +188,17 @@ export function Sidebar(props: SidebarProps) {
       setBusyThreadId(null);
     }
   };
-  const sessionRow = (session: SessionSummary, projectName?: string) => <SessionRow key={session.threadId} session={session} active={session.threadId === props.activeThreadId} compact={compactSessions} projectName={projectName} detailProjectName={projectNames[session.projectId] ?? "Other"} now={now} revealed={revealedThreadId === session.threadId} busy={busyThreadId === session.threadId || (rename.isPending && rename.variables?.threadId === session.threadId)} onReveal={setRevealedThreadId} onOpen={props.onOpen} onPin={(target) => void runSessionAction(target, "pin")} onRename={(target) => { rename.reset(); setRevealedThreadId(null); setRenameName(target.title); setRenameTarget(target); }} onArchive={(target) => void runSessionAction(target, "archive")} />;
+  const openSession = useEventCallback(props.onOpen);
+  const pinSession = useEventCallback((session: SessionSummary) => void runSessionAction(session, "pin"));
+  const archiveSession = useEventCallback((session: SessionSummary) => void runSessionAction(session, "archive"));
+  const renameSession = useEventCallback((session: SessionSummary) => {
+    rename.reset();
+    setRevealedThreadId(null);
+    setRenameName(session.title);
+    setRenameTarget(session);
+  });
+  const sessionRow = (session: SessionSummary, projectName?: string) => <SessionRow key={session.threadId} session={session} active={session.threadId === props.activeThreadId} compact={compactSessions} projectName={projectName} detailProjectName={projectNames[session.projectId] ?? "Other"} now={now} revealed={revealedThreadId === session.threadId} busy={busyThreadId === session.threadId || (rename.isPending && rename.variables?.threadId === session.threadId)}
+    onReveal={setRevealedThreadId} onOpen={openSession} onPin={pinSession} onRename={renameSession} onArchive={archiveSession} />;
   const projectNames = useMemo(() => Object.fromEntries(props.projects.map((p) => [p.id, p.name])), [props.projects]);
   const notificationLabel = props.notificationState === "enabled" ? "关闭 Session 完成通知"
     : props.notificationState === "blocked" ? "浏览器已禁止此站点发送通知，请在网站设置中允许"

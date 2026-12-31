@@ -142,12 +142,12 @@
 :root[data-appearance="glass"] .machine-monitor.expanded .machine-monitor-drag { border-radius: 15px 0 0 0; }
 :root[data-appearance="glass"] .machine-monitor.expanded .machine-monitor-toggle { border-radius: 0 15px 0 0; }
 
-/* Preserve the existing drawer and split-pane breakpoints. Compact screens
-   spend their space on content, with glass retained on the controls/drawer. */
+/* Keep the glass highlights without resampling the chat behind a moving drawer. */
 @media (max-width: 720px) {
   :root[data-appearance="glass"] .app-shell { padding: 0; }
   :root[data-appearance="glass"] .workspace { border: 0; border-radius: 0; }
-  :root[data-appearance="glass"] .sidebar { border-radius: 0 22px 22px 0; }
+  :root[data-appearance="glass"] .sidebar { --glass-filter: none; --glass-fill: var(--sidebar); border-radius: 0 22px 22px 0; }
+  :root[data-appearance="glass"] .composer { --glass-filter: none; }
   :root[data-appearance="glass"] .compact-workspace-header { top: 2px; }
   :root[data-appearance="glass"] .session-header { margin: 4px 5px 0; padding-inline: calc(var(--switch-end, 50px) - 6px) 6px; }
   :root[data-appearance="glass"] .composer-wrap { padding-bottom: max(10px, env(safe-area-inset-bottom)); }

@@ -2,11 +2,11 @@ import type { CodexTurn } from "../../lib/api";
 
 export function forkBoundaryForTurn(turns: CodexTurn[], index: number): { canFork: boolean; previousCompletedTurnId: string | null } {
   const turn = turns[index];
-  const previousCompletedTurnId = turns
-    .slice(0, index)
-    .reverse()
-    .find((candidate) => candidate.status === "completed")?.id ?? null;
-  return { canFork: turn?.status === "completed", previousCompletedTurnId };
+  for (let i = index - 1; i >= 0; i--) {
+    const previous = turns[i];
+    if (previous?.status === "completed") return { canFork: turn?.status === "completed", previousCompletedTurnId: previous.id };
+  }
+  return { canFork: turn?.status === "completed", previousCompletedTurnId: null };
 }
 
 export function questionForTurn(turns: CodexTurn[], turnId: string): string {

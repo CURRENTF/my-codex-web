@@ -31,7 +31,15 @@ export function commandOutputText(
   liveDelta: string | undefined,
   expanded: boolean,
 ): string {
-  const output = mergeStreamingText(aggregatedOutput, liveDelta).replace(/\n+$/, "");
-  if (expanded) return output;
-  return output.split("\n").slice(-3).join("\n");
+  const output = mergeStreamingText(aggregatedOutput, liveDelta);
+  let end = output.length;
+  while (end && output[end - 1] === "\n") end--;
+  if (expanded) return output.slice(0, end);
+  // A preview only needs the tail, even when a command streams a large log.
+  let start = end;
+  for (let line = 0; line < 3; line++) {
+    start = start > 0 ? output.lastIndexOf("\n", start - 1) : -1;
+    if (start < 0) return output.slice(0, end);
+  }
+  return output.slice(start + 1, end);
 }

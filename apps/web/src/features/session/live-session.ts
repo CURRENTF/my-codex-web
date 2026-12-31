@@ -137,14 +137,19 @@ function upsertItem(turns: CodexTurn[], turnId: string, item: CodexItem, started
 }
 
 function appendCommandDelta(turns: CodexTurn[], itemId: string, delta: string): CodexTurn[] {
-  return turns.map((turn) => {
-    const itemIndex = turn.items.findIndex((item) => item.id === itemId && item.type === "commandExecution");
-    if (itemIndex < 0) return turn;
+  // Deltas identify one command, usually at the tail of the active turn.
+  for (let index = turns.length - 1; index >= 0; index--) {
+    const turn = turns[index]!;
+    const itemIndex = turn.items.findLastIndex((item) => item.id === itemId && item.type === "commandExecution");
+    if (itemIndex < 0) continue;
     const items = [...turn.items];
     const command = items[itemIndex] as Extract<CodexItem, { type: "commandExecution" }>;
     items[itemIndex] = { ...command, aggregatedOutput: `${command.aggregatedOutput ?? ""}${delta}` || null };
-    return { ...turn, items };
-  });
+    const next = [...turns];
+    next[index] = { ...turn, items };
+    return next;
+  }
+  return turns;
 }
 
 export function applySessionEvent(
@@ -185,7 +190,8 @@ export function applySessionEvent(
   if (event.type === "item.delta") {
     const { itemId, delta, kind } = event.payload;
     if (kind !== "commandOutput" || !itemId || !delta) return current;
-    return { ...current, thread: { ...current.thread, turns: appendCommandDelta(current.thread.turns, itemId, delta) } };
+    const turns = appendCommandDelta(current.thread.turns, itemId, delta);
+    return turns === current.thread.turns ? current : { ...current, thread: { ...current.thread, turns } };
   }
   return current;
 }

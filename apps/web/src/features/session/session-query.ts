@@ -62,6 +62,10 @@ export async function fetchMergedSession(
   }
 }
 
+export function sessionAccessMode(payload: SessionPayload) {
+  return payload.settings.accessMode;
+}
+
 // Keep an observer for the previous main pane while its read is in flight.
 // Losing the last observer aborts the request, so a quick return would restart it.
 export function useMainSessionHistory(client: QueryClient, threadId: string | null, enabled: boolean) {
@@ -78,7 +82,9 @@ export function useMainSessionHistory(client: QueryClient, threadId: string | nu
     queryKey: ["session", id],
     queryFn: ({ signal }: { signal: AbortSignal }) => fetchMergedSession(client, id, signal),
     enabled: index === 0 && enabled,
-    notifyOnChangeProps: index === 0 ? undefined : [] as const,
+    // The app shell only needs the permission for its parallel write warning.
+    select: sessionAccessMode,
+    notifyOnChangeProps: index === 0 && enabled ? ["data"] as const : [] as const,
   })) });
   return current?.data;
 }

@@ -13,6 +13,7 @@ import { fetchMergedSession, teamHistoryQuery } from "../features/session/sessio
 import { api, newClientRequestId } from "../lib/api";
 import { useAppStore } from "../state/store";
 import { AgentMessage } from "./AgentMessage";
+import { HistorySyncStatus } from "./HistorySyncStatus";
 import { TOOLTIP_DELAY_MS } from "./FastTooltips";
 import { StatusIcon, statusText } from "./StatusIcon";
 
@@ -119,7 +120,7 @@ export function TeamPane({ team, project, selectedId, onOpen }: {
   // Before named members, each backend could appear only once.
   const byId = (value: string) => members.find(m => m.threadId === value) ?? members.find(m => m.backend === value);
   const client = useQueryClient();
-  const history = useQuery(teamHistoryQuery(id));
+  const history = useQuery({ ...teamHistoryQuery(id), refetchOnWindowFocus: true });
   const messages = (history.data ?? []).filter(m => m.sender === "user" || m.sender === "system" || m.progress || !isTeamSilence(m.text));
   const replies = messages.slice(messages.findLastIndex(m => m.sender === "user") + 1).filter(m => !m.progress && m.sender !== "system");
   const draft = useAppStore(s => s.drafts[id] ?? "");
@@ -153,7 +154,7 @@ export function TeamPane({ team, project, selectedId, onOpen }: {
   const savingModel = useIsMutating({ mutationKey: ["team-model"], predicate: mutation =>
     members.some(m => m.threadId === mutation.options.mutationKey?.[1]) });
   const canSend = !savingModel && connected && project.available && !!draft.trim() && !send.isPending && !stop.isPending;
-  const error = history.error ?? send.error ?? stop.error;
+  const error = send.error ?? stop.error;
   return <section className="session-pane team-pane">
     <header className="session-header"><div className="breadcrumb">
       <UsersThree size={17} /><strong data-tooltip={team.title}>{team.title}</strong></div>
@@ -168,13 +169,14 @@ export function TeamPane({ team, project, selectedId, onOpen }: {
         </Popover.Content></Popover.Portal>
       </Popover.Root>
     </header>
+    <div className="session-notices"><HistorySyncStatus query={history} /></div>
     <div className="team-history" ref={scroll} onScroll={e => {
       const el = e.currentTarget;
       if (el.scrollTop === automaticTop.current) return;
       automaticTop.current = null;
       follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32;
     }}>
-      {!history.isLoading && !history.data?.length && <div className="team-empty"><UsersThree size={28} /><strong>我、{members.map(teamMemberName).join("、")}</strong></div>}
+      {history.data?.length === 0 && <div className="team-empty"><UsersThree size={28} /><strong>我、{members.map(teamMemberName).join("、")}</strong></div>}
       {messages.map(message => {
         if (message.sender === "user") return <div key={message.id} className="user-message"><div>{message.text}</div></div>;
         if (message.sender === "system") return <p className="team-notice" key={message.id}>{message.text}</p>;

@@ -1,15 +1,16 @@
 import { ErrorTime } from "./ErrorNotice";
 import { appUrl } from "../lib/app-base";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowSquareOut, CaretRight, Chats, Check, CheckCircle, Clipboard, Code, DownloadSimple, File as FileIcon, FileCode, GitFork, ImageSquare, SpinnerGap, TerminalWindow, WarningCircle, Wrench, X, XCircle } from "@phosphor-icons/react";
 import { Virtuoso, type VirtuosoHandle } from "react-virtuoso";
 import { BACKEND_LABELS, mergeStreamingText, type SessionSummary } from "@codex-web/shared-types";
 import type { CodexItem, CodexTurn } from "../lib/api";
+import { useEventCallback } from "../lib/use-event-callback";
 import { commandOutputText, commandResultDisplay } from "../features/session/command-output";
 import { useComposerPreferences } from "../features/composer/composer-preferences";
 import { forkBoundaryForTurn } from "../features/session/fork-boundary";
 import { useAppStore, type OptimisticUserMessage } from "../state/store";
-import { formatTurnCompletedAt, formatTurnDuration, groupTimelineItems, unconfirmedOptimisticUserMessages, type ActivityItem } from "../features/session/timeline-presentation";
+import { formatTurnCompletedAt, formatTurnDuration, timelineBlocks, unconfirmedOptimisticUserMessages, type ActivityItem, type TimelineBlock } from "../features/session/timeline-presentation";
 import { userMessageTargets, userMessageText, type UserMessageTarget } from "../features/session/user-message-navigation";
 import { AgentMessage, MessageContent } from "./AgentMessage";
 import { memberTone, TeamMemberMark } from "./TeamMemberMark";
@@ -160,7 +161,7 @@ function NativeNotice({ item }: { item: Extract<CodexItem, { type: "nativeMessag
   </section>;
 }
 
-function Item({ item, turnStatus, onOpenDiff, cwd, grouped = false }: { item: CodexItem; turnStatus: CodexTurn["status"]; onOpenDiff(change: { path: string; kind: string; diff?: string }): void; cwd: string; grouped?: boolean }) {
+const Item = memo(function Item({ item, turnStatus, onOpenDiff, cwd, grouped = false }: { item: CodexItem; turnStatus: CodexTurn["status"]; onOpenDiff(change: { path: string; kind: string; diff?: string }): void; cwd: string; grouped?: boolean }) {
   const delta = useAppStore((state) => item.id ? state.deltas[item.id] : undefined);
   if (item.type === "nativeMessage") return <NativeNotice item={item} />;
   if (item.type === "userMessage") return <UserMessage item={item} cwd={cwd} />;
@@ -178,14 +179,18 @@ function Item({ item, turnStatus, onOpenDiff, cwd, grouped = false }: { item: Co
   if (item.type === "imageView" || item.type === "imageGeneration") return <ToolImage item={item} />;
   if (item.type === "genericToolCall") return <ToolCard title={item.title} status={item.status} details={item.details} />;
   return null;
-}
+});
 
 function ActivityGroup({ items, turnStatus, onOpenDiff, cwd }: { items: ActivityItem[]; turnStatus: CodexTurn["status"]; onOpenDiff(change: { path: string; kind: string; diff?: string }): void; cwd: string }) {
-  // Preserve expanded command state once opened, but skip parsing old logs on mount.
+  // An active turn can already contain hundreds of finished tools. Only mount
+  // running tools until the first expansion, then preserve the cards' state.
   const [opened, setOpened] = useState(false);
+  const cards = opened ? items : turnStatus === "inProgress"
+    ? items.filter(item => "status" in item && item.status === "inProgress")
+    : [];
   return <details className="activity-group" onToggle={(event) => { if (event.currentTarget.open) setOpened(true); }}>
     <summary><Wrench size={15} /><span className="activity-title">思考与执行</span><span className="activity-count">{items.length} 项</span><CaretRight className="activity-caret" size={12} weight="bold" /></summary>
-    {(opened || turnStatus === "inProgress") && <div className="activity-group-content">{items.map((item) => <Item key={item.id} item={item} turnStatus={turnStatus} onOpenDiff={onOpenDiff} cwd={cwd} grouped />)}</div>}
+    {cards.length > 0 && <div className="activity-group-content">{cards.map((item) => <Item key={item.id} item={item} turnStatus={turnStatus} onOpenDiff={onOpenDiff} cwd={cwd} grouped />)}</div>}
   </details>;
 }
 
@@ -222,6 +227,8 @@ const EMPTY_OPTIMISTIC_MESSAGES: OptimisticUserMessage[] = [];
 
 type RetryMessage = (message: OptimisticUserMessage) => void;
 
+const virtualComponents = { Footer: ({ context }: { context: ReactNode }) => context };
+
 function OptimisticMessages({ messages, cwd, onRetry }: { messages: OptimisticUserMessage[]; cwd: string; onRetry?: RetryMessage }) {
   if (!messages.length) return null;
   return <section className="turn-block optimistic-message-block" aria-live="polite">{messages.map((message) => {
@@ -240,24 +247,24 @@ function OptimisticMessages({ messages, cwd, onRetry }: { messages: OptimisticUs
   })}</section>;
 }
 
-function TurnBlock({ turn, previousTurnId, canFork, onFork, onSideChat, onOpenDiff, cwd }: { turn: CodexTurn; previousTurnId: string | null; canFork: boolean; onFork(turnId: string | null, position: "before" | "after", sourceTurnId: string): void; onSideChat(turnId: string): void; onOpenDiff(change: { path: string; kind: string; diff?: string }): void; cwd: string }) {
-  const finalMessage = [...turn.items].reverse().find((item) => item.type === "agentMessage") as Extract<CodexItem, { type: "agentMessage" }> | undefined;
+const TurnBlock = memo(function TurnBlock({ block, previousTurnId, canFork, onFork, onSideChat, onOpenDiff, cwd }: { block: TimelineBlock; previousTurnId: string | null; canFork: boolean; onFork(turnId: string | null, position: "before" | "after", sourceTurnId: string): void; onSideChat(turnId: string): void; onOpenDiff(change: { path: string; kind: string; diff?: string }): void; cwd: string }) {
+  const { turn, entries, offset, last, lastItemIndex } = block;
+  const showFooter = last && turn.status !== "inProgress";
+  const finalMessage = showFooter && turn.items.findLast((item) => item.type === "agentMessage");
   const duration = formatTurnDuration(turn.durationMs);
   const completedAt = formatTurnCompletedAt(turn.completedAt);
   const outcome = turn.status === "interrupted" ? "已中断"
     : turn.status === "failed" ? "执行失败"
     : duration ? `已处理 ${duration}` : "处理完成";
   const outcomeTime = turn.status === "interrupted" ? "中断于" : turn.status === "failed" ? "结束于" : "完成于";
-  const entries = groupTimelineItems(turn.items, turn.errors);
-  const lastItemIndex = entries.findLastIndex((entry) => entry.kind !== "error");
-  return <section className="turn-block">{entries.map((entry, index) => entry.kind === "error"
-    ? <TurnErrorGroup key={entry.key} errors={entry.errors} status={turn.status} positionKnown={entry.positionKnown} hasLaterItems={index < lastItemIndex} />
+  return <section className="turn-block" data-continuation={offset > 0 || undefined} data-continues={!last || undefined}>{entries.map((entry, index) => entry.kind === "error"
+    ? <TurnErrorGroup key={entry.key} errors={entry.errors} status={turn.status} positionKnown={entry.positionKnown} hasLaterItems={offset + index < lastItemIndex} />
     : entry.kind === "activity"
     ? <ActivityGroup key={`activity-${entry.items[0]?.id ?? index}`} items={entry.items} turnStatus={turn.status} onOpenDiff={onOpenDiff} cwd={cwd} />
     : <Item key={entry.item.id ?? `${turn.id}-${index}`} item={entry.item} turnStatus={turn.status} onOpenDiff={onOpenDiff} cwd={cwd} />)}
-    {turn.status !== "inProgress" && <footer className="turn-footer"><span className="turn-outcome">{turn.status === "completed" ? <Check size={13} /> : <XCircle size={13} />}{outcome}{completedAt && <span className="turn-completed-at">· {outcomeTime} {completedAt}</span>}</span>{finalMessage && <TurnCopyButton text={finalMessage.text} />}{canFork && <><button onClick={() => onFork(turn.id, "after", turn.id)}><GitFork size={13} />从此轮之后 Fork</button><button onClick={() => onFork(previousTurnId, "before", turn.id)}><GitFork size={13} />从此问题之前 Fork</button><button onClick={() => onSideChat(turn.id)}>从此处 Side Chat</button></>}</footer>}
+    {showFooter && <footer className="turn-footer"><span className="turn-outcome">{turn.status === "completed" ? <Check size={13} /> : <XCircle size={13} />}{outcome}{completedAt && <span className="turn-completed-at">· {outcomeTime} {completedAt}</span>}</span>{finalMessage && <TurnCopyButton text={finalMessage.text} />}{canFork && <><button onClick={() => onFork(turn.id, "after", turn.id)}><GitFork size={13} />从此轮之后 Fork</button><button onClick={() => onFork(previousTurnId, "before", turn.id)}><GitFork size={13} />从此问题之前 Fork</button><button onClick={() => onSideChat(turn.id)}>从此处 Side Chat</button></>}</footer>}
   </section>;
-}
+});
 
 export function Timeline({ threadId, sideChat, onRetry, turns, canFork = true, cwd, onFork, onSideChat, emptyActions, sessions, onOpenThread }: { sideChat?: boolean; onRetry?: RetryMessage; sessions?: SessionSummary[]; onOpenThread?(threadId: string): void; threadId: string; turns: CodexTurn[]; canFork?: boolean; cwd: string; onFork(turnId: string | null, position: "before" | "after", sourceTurnId: string): void; onSideChat(turnId: string): void; emptyActions?: ReactNode }) {
   const showUserMessageRail = useComposerPreferences((state) => state.showUserMessageRail);
@@ -267,17 +274,36 @@ export function Timeline({ threadId, sideChat, onRetry, turns, canFork = true, c
   const navigationFrame = useRef<number | null>(null);
   const navigationRequest = useRef(0);
   const startedStatic = useRef(false);
-  const turnCount = useRef(turns.length);
-  turnCount.current = turns.length;
+  const rows = useMemo(() => turns.flatMap((turn, turnIndex) =>
+    timelineBlocks(turn).map(block => ({ block, turnIndex }))), [turns]);
+  const needsVirtual = useRef(false);
+  needsVirtual.current = turns.length > 40 || rows.length > turns.length;
   const [canVirtualize, setCanVirtualize] = useState(false);
   const [selectedDiff, setSelectedDiff] = useState<{ path: string; kind: string; diff?: string } | null>(null);
   const optimisticMessages = useAppStore((state) => state.optimisticUserMessages[threadId] ?? EMPTY_OPTIMISTIC_MESSAGES);
-  const visibleOptimisticMessages = unconfirmedOptimisticUserMessages(turns, optimisticMessages);
-  const messageTargets = userMessageTargets(turns, visibleOptimisticMessages);
+  const fork = useEventCallback(onFork);
+  const openSideChat = useEventCallback(onSideChat);
+  const visibleOptimisticMessages = useMemo(() => optimisticMessages.length
+    ? unconfirmedOptimisticUserMessages(turns, optimisticMessages) : EMPTY_OPTIMISTIC_MESSAGES, [turns, optimisticMessages]);
+  const messageTargets = useMemo(() => userMessageTargets(turns, visibleOptimisticMessages), [turns, visibleOptimisticMessages]);
   const question = messageTargets.findLast(target => target.teamQuestion);
   // Defer the static-to-virtual switch until the reader returns to the bottom.
-  const useStaticTimeline = turns.length <= 40 || (startedStatic.current && !canVirtualize);
+  const useStaticTimeline = !needsVirtual.current || (startedStatic.current && !canVirtualize);
   const hasContent = turns.length > 0 || visibleOptimisticMessages.length > 0;
+  useEffect(() => {
+    if (useStaticTimeline) return;
+    const scroller = timelineShell.current?.querySelector(".timeline");
+    if (!scroller) return;
+    // Streaming text grows an existing row without changing the list length.
+    // Let Virtuoso follow that resize only if the reader was at the bottom.
+    const observer = new MutationObserver(changes => {
+      if (changes.some(({ target }) => (target instanceof Element ? target : target.parentElement)?.closest(".agent-message, .command-output"))) {
+        virtualTimeline.current?.autoscrollToBottom();
+      }
+    });
+    observer.observe(scroller, { childList: true, subtree: true, characterData: true });
+    return () => observer.disconnect();
+  }, [useStaticTimeline]);
   useEffect(() => {
     if (!useStaticTimeline || !staticTimeline.current) return;
     const scroller = staticTimeline.current;
@@ -292,7 +318,7 @@ export function Timeline({ threadId, sideChat, onRetry, turns, canFork = true, c
       if (distanceFromBottom > 24) stickToBottom = false;
       else if (distanceFromBottom <= 2) {
         stickToBottom = true;
-        if (turnCount.current > 40) setCanVirtualize(true);
+        if (needsVirtual.current) setCanVirtualize(true);
       }
     };
     const stopFollowingOnWheelUp = (event: WheelEvent) => { if (event.deltaY < 0) stickToBottom = false; };
@@ -300,7 +326,7 @@ export function Timeline({ threadId, sideChat, onRetry, turns, canFork = true, c
     const follow = () => {
       if (!stickToBottom) return;
       scroller.scrollTop = scroller.scrollHeight;
-      if (turnCount.current > 40) setCanVirtualize(true);
+      if (needsVirtual.current) setCanVirtualize(true);
     };
     scroller.scrollTop = scroller.scrollHeight;
     scroller.addEventListener("scroll", updateStickiness, { passive: true });
@@ -340,6 +366,9 @@ export function Timeline({ threadId, sideChat, onRetry, turns, canFork = true, c
       return true;
     };
     if (useStaticTimeline) { locate(); return; }
+    const rowIndex = target.optimistic ? -1 : rows.findIndex(({ turnIndex, block }) =>
+      turnIndex === target.turnIndex && block.entries.some(entry => entry.kind === "item" && entry.item.id === target.key));
+    if (!target.optimistic && rowIndex < 0) return;
     let stableFrames = 0;
     const findRenderedMessage = (remaining: number) => {
       if (request !== navigationRequest.current) return;
@@ -352,12 +381,12 @@ export function Timeline({ threadId, sideChat, onRetry, turns, canFork = true, c
       if (stableFrames >= 4 || remaining === 0) { navigationFrame.current = null; return; }
       if (!found && remaining % 4 === 0) {
         if (target.optimistic) virtualTimeline.current?.scrollTo({ top: Number.MAX_SAFE_INTEGER, behavior: "auto" });
-        else virtualTimeline.current?.scrollToIndex({ index: target.turnIndex, align: "start", behavior: "auto" });
+        else virtualTimeline.current?.scrollToIndex({ index: rowIndex, align: "start", behavior: "auto" });
       }
       navigationFrame.current = requestAnimationFrame(() => findRenderedMessage(remaining - 1));
     };
     if (target.optimistic) virtualTimeline.current?.scrollTo({ top: Number.MAX_SAFE_INTEGER, behavior: "auto" });
-    else virtualTimeline.current?.scrollToIndex({ index: target.turnIndex, align: "start", behavior: "auto" });
+    else virtualTimeline.current?.scrollToIndex({ index: rowIndex, align: "start", behavior: "auto" });
     navigationFrame.current = requestAnimationFrame(() => findRenderedMessage(32));
   };
   const empty = sideChat
@@ -367,9 +396,17 @@ export function Timeline({ threadId, sideChat, onRetry, turns, canFork = true, c
     <OptimisticMessages onRetry={onRetry} messages={visibleOptimisticMessages} cwd={cwd} />
     <div className="timeline-end" aria-hidden="true" />
   </>;
+  const renderTurn = ({ block, turnIndex }: typeof rows[number]) => {
+    const boundary = forkBoundaryForTurn(turns, turnIndex);
+    return <TurnBlock key={`${block.turn.id}-${block.offset}`} block={block} previousTurnId={boundary.previousCompletedTurnId} canFork={canFork && boundary.canFork}
+      onFork={fork} onSideChat={openSideChat} onOpenDiff={setSelectedDiff} cwd={cwd} />;
+  };
   const timeline = !hasContent ? empty : useStaticTimeline
-    ? <div ref={staticTimeline} className="timeline timeline-static">{turns.map((turn, index) => { const boundary = forkBoundaryForTurn(turns, index); return <TurnBlock key={turn.id} turn={turn} previousTurnId={boundary.previousCompletedTurnId} canFork={canFork && boundary.canFork} onFork={onFork} onSideChat={onSideChat} onOpenDiff={setSelectedDiff} cwd={cwd} />; })}{footer}</div>
-    : <Virtuoso ref={virtualTimeline} className="timeline" data={turns} followOutput="smooth" initialTopMostItemIndex={Math.max(0, turns.length - 1)} components={{ Footer: () => footer }} itemContent={(index, turn) => { const boundary = forkBoundaryForTurn(turns, index); return <TurnBlock turn={turn} previousTurnId={boundary.previousCompletedTurnId} canFork={canFork && boundary.canFork} onFork={onFork} onSideChat={onSideChat} onOpenDiff={setSelectedDiff} cwd={cwd} />; }} />;
+    ? <div ref={staticTimeline} className="timeline timeline-static">{rows.map(renderTurn)}{footer}</div>
+    : <Virtuoso ref={virtualTimeline} className="timeline" data={rows} followOutput="auto"
+        initialTopMostItemIndex={{ index: "LAST", align: "end" }} increaseViewportBy={320}
+        defaultItemHeight={rows.length > turns.length ? 540 : undefined}
+        components={virtualComponents} context={footer} itemContent={(_, row) => renderTurn(row)} />;
   return <>
     {question && <button className="team-question" onClick={() => scrollToMessage(question)} aria-label="定位我的最新消息">
       <strong>我</strong><span>{question.preview}</span><CaretRight size={13} />

@@ -301,7 +301,6 @@ code, pre { font-family: var(--mono); }
   .session-header :is(.breadcrumb, .header-status) { animation: rise-in .2s var(--ease-out); }
   .side-chat-empty { animation: rise-in .24s var(--ease-out); }
   .context-usage-ring { transition: --context-progress .32s var(--ease-out); }
-  .activity-group[open] > .activity-group-content { animation: reveal-details .18s var(--ease-out); }
   .composer-suggestion-menu, .composer-background-status, .queued-command-banner { animation: rise-in .18s var(--ease-out); }
   .pending-user-message[data-state="sending"] > div, .attachment-chip {
     transform-origin: bottom right;
@@ -312,6 +311,9 @@ code, pre { font-family: var(--mono); }
   }
   :is(.session-header-actions, .sidebar-top, .composer-actions) > :is(button, a):active:not(:disabled) > svg { scale: .88; }
   @media (hover: hover) {
+    /* On touch devices the caret already indicates expansion. Avoid moving
+       a layer that can span dozens of screens of command output. */
+    .activity-group[open] > .activity-group-content { animation: reveal-details .18s var(--ease-out); }
     :is(.session-header-actions, .sidebar-top, .composer-actions) > :is(button, a):hover:not(:active, :disabled) > svg { scale: 1.1; }
   }
   .send-button:not(:disabled) > svg, .stop-button > svg, .user-message-copy[data-state="copied"] > svg, .code-block-copy[data-state="copied"] > svg { animation: action-enter .22s var(--ease-out); }
@@ -397,6 +399,9 @@ code, pre { font-family: var(--mono); }
 .pending-actions button.primary:hover:not(:disabled) { background: var(--accent-hover); }
 .pending-response-error { order: 10; flex: 1 1 100%; margin: 0; color: var(--danger); font-size: 11px; line-height: 1.4; }
 .session-notices { grid-area: notice; display: grid; min-height: 0; max-height: 30cqh; overflow-y: auto; }
+.history-sync { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 28px; padding: 4px 10px; color: var(--text-soft); font-size: 12px; }
+.history-sync > svg { flex: none; color: var(--accent); }
+.history-sync.paused > svg { color: var(--warning); }
 .session-operation-errors:empty { display: none; }
 .session-error-notice { align-items: flex-start; }
 .session-error-notice > svg { flex: 0 0 auto; margin-top: 3px; }
@@ -414,7 +419,7 @@ code, pre { font-family: var(--mono); }
 .full-access-notice button:hover { background: var(--surface-hover); color: var(--text); }
 .session-sync-warning { display: flex; min-height: 32px; align-items: center; gap: 7px; margin: 8px 20px 0; padding: 6px 10px; border: 1px solid color-mix(in srgb, var(--warning) 26%, var(--line)); border-radius: 8px; background: color-mix(in srgb, var(--warning) 8%, transparent); color: var(--warning); font-size: 11px; }
 .session-sync-warning span { min-width: 0; flex: 1; color: var(--text-soft); }
-.session-sync-warning .button { min-height: 26px; padding: 0 8px; font-size: 11px; }
+.session-sync-warning .button { flex: none; min-height: 28px; padding: 0 10px; font-size: 12px; }
 .subagent-trigger { position: relative; }
 .subagent-trigger strong { display: grid; min-width: 18px; height: 18px; line-height: 1; place-items: center; border-radius: 6px; background: var(--surface-hover); color: var(--text-soft); font-size: 9px; font-variant-numeric: tabular-nums; font-weight: 720; }
 .subagent-trigger.has-active { background: color-mix(in srgb, var(--accent-soft) 58%, transparent); color: var(--accent); }
@@ -515,6 +520,9 @@ code, pre { font-family: var(--mono); }
   .user-message-rail-tick.current, .user-message-rail-tick.selected { background: Highlight; }
 }
 .turn-block { width: min(92%, 780px); margin: 0 auto; padding: clamp(16px, 3cqw, 24px) 0 var(--turn-bottom); }
+.turn-block:is([data-continuation], [data-continues]) { display: flow-root; }
+.turn-block[data-continuation] { padding-top: 0; }
+.turn-block[data-continues] { padding-bottom: 0; }
 /* turn.started can precede the first user item. Only visible turns should add spacing. */
 .timeline-static > .turn-block:empty { display: none; }
 .timeline-static > .turn-block:not(:empty) ~ .optimistic-message-block,
@@ -1067,8 +1075,9 @@ code, pre { font-family: var(--mono); }
 .app-loading { align-content: center; justify-items: center; gap: 10px; color: var(--text-soft); }
 .pane-loading { height: 100%; padding: 20px; }
 @keyframes skeleton-pulse { 0%, 100% { opacity: .72; } 50% { opacity: .36; } }
-.header-skeleton { height: 30px; border-radius: 8px; background: var(--surface-hover); animation: skeleton-pulse 1.6s ease-in-out infinite; }
-.timeline-skeleton { width: min(700px, 90%); margin: 80px auto; }
+.pane-loading .history-sync { margin-top: var(--session-header-height); }
+.pane-loading > .button { display: flex; margin: 0 auto; }
+.timeline-skeleton { width: min(700px, 90%); margin: 24px auto; }
 .timeline-skeleton i { display: block; height: 52px; margin: 16px 0; border-radius: 10px; background: var(--surface-hover); opacity: .72; animation: skeleton-pulse 1.6s ease-in-out infinite; }
 .timeline-skeleton i:nth-child(2) { width: 72%; margin-left: auto; animation-delay: .15s; }
 .timeline-skeleton i:nth-child(3) { width: 84%; animation-delay: .3s; }
@@ -1079,9 +1088,13 @@ code, pre { font-family: var(--mono); }
   .workspace-layout.with-side-chat {
     --switch-width: clamp(100px, 21cqw, 144px);
     --switch-end: calc(var(--switch-start, 12px) + var(--switch-width) + 6px);
-    display: block;
+    grid-template-columns: minmax(0, 1fr);
   }
-  .with-side-chat > :is(.main-pane, .side-pane):not(.mobile-active),
+  /* Keep both scrollers measurable while new messages arrive. Skipping layout
+     would leave the latest reply below the viewport on return. */
+  .with-side-chat > :is(.main-pane, .side-pane) { grid-area: 1 / 1; }
+  .with-side-chat > :is(.main-pane, .side-pane):not(.mobile-active) { visibility: hidden; }
+  .with-side-chat > :is(.main-pane, .side-pane):not(.mobile-active) .spinning { animation-play-state: paused; }
   .with-side-chat > .resizable-divider, .with-side-chat .side-chat-trigger { display: none; }
   .with-side-chat .side-pane { border-left: 0; }
   .with-side-chat .session-header { padding-left: var(--switch-end); }
@@ -1214,6 +1227,7 @@ code, pre { font-family: var(--mono); }
   .sidebar-resizer { display: none; }
   .sidebar { position: fixed; inset: 0 auto 0 0; z-index: 31; width: clamp(260px, 84vw, 320px); transform: translateX(-102%); transition: transform .2s cubic-bezier(.2,.8,.2,1); }
   .sidebar-open .sidebar { transform: translateX(0); box-shadow: 18px 0 48px rgba(20, 25, 34, .18); }
+  .app-shell:not(.sidebar-open) .sidebar :is(.spinning, .scheduled-running) { animation-play-state: paused; }
   .mobile-sidebar-toggle { position: fixed; top: calc((var(--session-header-height) - 34px) / 2); left: 9px; z-index: 33; display: grid; width: 34px; height: 34px; place-items: center; border-radius: 8px; background: var(--surface-strong); color: var(--text-soft); box-shadow: 0 2px 8px color-mix(in srgb, var(--text) 10%, transparent); cursor: pointer; }
   .sidebar-open .mobile-sidebar-toggle { left: min(calc(84vw - 44px), 276px); background: var(--surface-hover); }
   .sidebar-scrim { position: fixed; inset: 0; z-index: 30; width: 100%; height: 100%; background: rgba(15, 20, 28, .32); cursor: default; }

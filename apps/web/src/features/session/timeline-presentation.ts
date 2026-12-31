@@ -25,7 +25,7 @@ function errorGroupKey(error: SessionTurnError): string {
 
 export function groupTimelineItems(items: SessionItem[], errors: SessionTurnError[] = []): TimelineEntry[] {
   const entries: TimelineEntry[] = [];
-  const ids = new Set(items.map((item) => item.id));
+  const ids = new Set(errors.length ? items.map((item) => item.id) : []);
   const errorsByAnchor = new Map<string | null | undefined, Array<{ error: SessionTurnError; index: number }>>();
   errors.forEach((error, index) => {
     const anchor = error.afterItemId === null || (error.afterItemId !== undefined && ids.has(error.afterItemId)) ? error.afterItemId : undefined;
@@ -54,6 +54,36 @@ export function groupTimelineItems(items: SessionItem[], errors: SessionTurnErro
   // Historical snapshots may have no item anchor. Keep them explicitly unlocated.
   insertErrors(undefined);
   return entries;
+}
+
+export interface TimelineBlock {
+  turn: SessionTurn;
+  entries: TimelineEntry[];
+  offset: number;
+  last: boolean;
+  lastItemIndex: number;
+}
+
+// A single turn can contain thousands of steps. Split after grouping so each
+// expandable group stays intact. Immutable historical turns can reuse the work.
+const blocksByTurn = new WeakMap<SessionTurn, TimelineBlock[]>();
+
+export function timelineBlocks(turn: SessionTurn): TimelineBlock[] {
+  const cached = blocksByTurn.get(turn);
+  if (cached) return cached;
+  const entries = groupTimelineItems(turn.items, turn.errors);
+  const lastItemIndex = entries.findLastIndex(entry => entry.kind !== "error");
+  const blocks: TimelineBlock[] = [];
+  const size = entries.length > 40 ? 12 : 40;
+  for (let offset = 0; offset < Math.max(entries.length, 1); offset += size) {
+    blocks.push({
+      turn, offset, lastItemIndex,
+      entries: entries.slice(offset, offset + size),
+      last: offset + size >= entries.length,
+    });
+  }
+  blocksByTurn.set(turn, blocks);
+  return blocks;
 }
 
 export function confirmedClientUserMessageIds(turns: SessionTurn[]): string[] {

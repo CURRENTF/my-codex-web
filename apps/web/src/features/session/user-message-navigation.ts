@@ -44,20 +44,27 @@ function preview(text: string): string {
   return text.replace(/\s+/g, " ").trim().slice(0, 240) || "图片或附件";
 }
 
+// Reuse previews from unchanged turns as new text and tools arrive.
+const previewsByTurn = new WeakMap<SessionTurn, UserMessageTarget[]>();
+
 export function userMessageTargets(turns: SessionTurn[], optimisticMessages: OptimisticUserMessage[]): UserMessageTarget[] {
-  const targets: UserMessageTarget[] = [];
-  turns.forEach((turn, turnIndex) => {
+  const targets = turns.flatMap((turn, turnIndex) => {
+    const cached = previewsByTurn.get(turn);
+    if (cached && (!cached.length || cached[0]?.turnIndex === turnIndex)) return cached;
+    const previews: UserMessageTarget[] = [];
     let preceding: UserMessageTarget | null = null;
     turn.items.forEach((item) => {
       if (item.type === "userMessage") {
         if (item.teamSource?.kind === "member") return;
         preceding = { key: item.id, turnIndex, preview: preview(userMessageText(item)), responsePreview: "", optimistic: false };
         if (item.teamSource?.kind === "user") preceding.teamQuestion = true;
-        targets.push(preceding);
+        previews.push(preceding);
       } else if (item.type === "agentMessage" && preceding && item.text.trim() && preceding.responsePreview.length < 240) {
         preceding.responsePreview = preview(`${preceding.responsePreview} ${item.text}`);
       }
     });
+    previewsByTurn.set(turn, previews);
+    return previews;
   });
   optimisticMessages.forEach((message) => {
     targets.push({ key: `optimistic:${message.clientUserMessageId}`, turnIndex: Math.max(0, turns.length - 1), preview: preview(message.text), responsePreview: "", optimistic: true });

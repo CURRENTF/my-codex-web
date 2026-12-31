@@ -17,6 +17,7 @@ export function UserMessageRail({ targets, virtual, onNavigate, sessions = EMPTY
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [focusKey, setFocusKey] = useState<string | null>(targets.at(-1)?.key ?? null);
   const [capacity, setCapacity] = useState(DEFAULT_USER_MESSAGE_TICKS);
+  const [visible, setVisible] = useState(false);
   const previewId = useId();
   const targetKeys = targets.map((target) => target.key).join("\u0000");
   const matchedFocus = targets.findIndex((target) => target.key === focusKey);
@@ -26,7 +27,19 @@ export function UserMessageRail({ targets, virtual, onNavigate, sessions = EMPTY
 
   useEffect(() => { setPreviewIndex(null); }, [targetKeys]);
 
+  // The rail is hidden by CSS on touch screens and in narrow panes. Wait for
+  // it to have a box before subscribing to scrolls and measuring messages.
+  const hasRows = rowCount > 0;
   useEffect(() => {
+    const element = rail.current;
+    if (!element) return;
+    const visibility = new ResizeObserver(([entry]) => setVisible(!!entry?.contentRect.width));
+    visibility.observe(element);
+    return () => visibility.disconnect();
+  }, [hasRows]);
+
+  useEffect(() => {
+    if (!visible) return;
     const scroller = rail.current?.parentElement?.querySelector<HTMLElement>(".timeline") ?? rail.current?.parentElement;
     const trackElement = track.current;
     if (!scroller || !trackElement) return;
@@ -50,17 +63,21 @@ export function UserMessageRail({ targets, virtual, onNavigate, sessions = EMPTY
     const resizeObserver = new ResizeObserver(schedule);
     resizeObserver.observe(trackElement);
     resizeObserver.observe(scroller);
-    const observeContent = () => {
-      for (const child of scroller.children) resizeObserver.observe(child);
-    };
-    observeContent();
-    const mutationObserver = new MutationObserver(() => { observeContent(); schedule(); });
+    for (const child of scroller.children) resizeObserver.observe(child);
+    const mutationObserver = new MutationObserver(changes => {
+      for (const change of changes) {
+        if (change.target !== scroller) continue;
+        for (const node of change.removedNodes) if (node instanceof Element) resizeObserver.unobserve(node);
+        for (const node of change.addedNodes) if (node instanceof Element) resizeObserver.observe(node);
+      }
+      schedule();
+    });
     mutationObserver.observe(scroller, { childList: true, subtree: true });
     schedule();
     return () => { scroller.removeEventListener("scroll", schedule); resizeObserver.disconnect(); mutationObserver.disconnect(); cancelAnimationFrame(frame); };
-  }, [virtual, targetKeys]);
+  }, [visible, virtual, targetKeys]);
 
-  if (!rowCount) return null;
+  if (!hasRows) return null;
   const firstVisible = visibleIndices[0]!;
   const lastVisible = visibleIndices.at(-1)!;
   const localPosition = (index: number) => visibleIndices.length > 1 ? (index - firstVisible) / (visibleIndices.length - 1) * 100 : 50;

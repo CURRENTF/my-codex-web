@@ -7,13 +7,14 @@ import { useAttachmentDrafts } from "./features/composer/attachment-drafts";
 import { removeSessionHistory } from "./features/session/session-history-cache";
 import { MachineMonitor } from "./components/MachineMonitor";
 import { modelDefaultsForBackend, sessionCreationDefaults, useComposerPreferences } from "./features/composer/composer-preferences";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createStore, useStore, type StoreApi } from "zustand";
 import { List, SpinnerGap, TerminalWindow, Trash, WarningCircle, WifiSlash, X } from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router";
 import type { Preferences, Project, SessionSummary } from "@codex-web/shared-types";
 import { api, bootstrap, endpoints, isPasswordRequiredError, newClientRequestId, type SessionPayload } from "./lib/api";
-import { fetchMergedSession, useMainSessionHistory } from "./features/session/session-query";
+import { fetchMergedSession, sessionAccessMode, useMainSessionHistory } from "./features/session/session-query";
 import { COMPOSER_FOCUS_RETRY_DELAYS, shouldRestoreComposerFocus } from "./features/composer/composer-focus";
 import { shouldWarnAboutParallelFullAccess } from "./features/session/parallel-write-warning";
 import { resizedSideChatWidth } from "./features/session/side-chat-layout";
@@ -35,9 +36,43 @@ import { SidebarResizer } from "./components/SidebarResizer";
 
 function threadIdFromPath(pathname: string): string | null { return /^\/sessions\/([^/]+)$/.exec(pathname)?.[1] ?? null; }
 
+type MobileLayout = { sidebarOpen: boolean; pane: "main" | "side" };
+
+// Only the shell and pane controls subscribe. Moving the drawer or switching
+// tabs can reuse the same sidebar rows, conversation trees and composers.
+function AppShell({ layout, children }: { layout: StoreApi<MobileLayout>; children: ReactNode }) {
+  const sidebarOpen = useStore(layout, state => state.sidebarOpen);
+  return <div className={`app-shell ${sidebarOpen ? "sidebar-open" : ""}`}>
+    <button className="mobile-sidebar-toggle" onClick={() => layout.setState({ sidebarOpen: !sidebarOpen })} aria-label={sidebarOpen ? "关闭侧边栏" : "打开侧边栏"}>
+      {sidebarOpen ? <X size={18} /> : <List size={19} />}
+    </button>
+    <button className="sidebar-scrim" aria-label="关闭侧边栏" onClick={() => layout.setState({ sidebarOpen: false })} />
+    {children}
+  </div>;
+}
+
+function ChatPanes({ layout, main, side, divider, memberName }: {
+  layout: StoreApi<MobileLayout>; main: ReactNode; side: ReactNode; divider: ReactNode; memberName?: string;
+}) {
+  const mobilePane = useStore(layout, state => state.pane);
+  return <>
+    {side && <div className="compact-workspace-header">
+      <div className="mobile-pane-tabs" role="group" aria-label="选择聊天面板">
+        <button type="button" aria-pressed={mobilePane === "main"} aria-controls="main-session-pane" onClick={() => layout.setState({ pane: "main" })}>{memberName ? "群聊" : "主会话"}</button>
+        <button type="button" aria-pressed={mobilePane === "side"} aria-controls="side-chat-pane" onClick={() => layout.setState({ pane: "side" })}>{memberName ?? "侧聊"}</button>
+      </div>
+    </div>}
+    <div id="main-session-pane" className={`main-pane ${mobilePane === "main" ? "mobile-active" : ""}`}>{main}</div>
+    {divider}
+    {side && <div id="side-chat-pane" className={`side-pane ${mobilePane === "side" ? "mobile-active" : ""}`}>{side}</div>}
+  </>;
+}
+
 export function App() {
   const navigate = useNavigate(); const location = useLocation(); const client = useQueryClient();
-  const selectedThreadId = threadIdFromPath(location.pathname); const [search, setSearch] = useState(""); const [mobilePane, setMobilePane] = useState<"main" | "side">("main"); const [sidebarOpen, setSidebarOpen] = useState(false); const [autoOpenSuppressed, setAutoOpenSuppressed] = useState(false);
+  const selectedThreadId = threadIdFromPath(location.pathname); const [search, setSearch] = useState(""); const [autoOpenSuppressed, setAutoOpenSuppressed] = useState(false);
+  const [layout] = useState(() => createStore<MobileLayout>(() => ({ sidebarOpen: false, pane: "main" })));
+  const setMobilePane = (pane: MobileLayout["pane"]) => layout.setState({ pane });
   const currentPath = useRef(location.pathname);
   currentPath.current = location.pathname;
   const [settingsProject, setSettingsProject] = useState<Project | null>(null);
@@ -100,13 +135,13 @@ export function App() {
     bootstrapData, webLoginRequired, setWebLoginExpired, selectedThreadId, allSessions,
   });
   useEffect(() => setSideCloseError(null), [sideThreadId]);
-  const mainRuntime = useAppStore((state) => selectedThreadId ? state.runtimes[selectedThreadId] : undefined);
-  const sideRuntime = useAppStore((state) => sideThreadId ? state.runtimes[sideThreadId] : undefined);
-  const mainSessionForWarning = useMainSessionHistory(client, selectedThreadId, !!sideChat);
-  const sideSessionForWarning = useQuery({ queryKey: ["session", sideThreadId], queryFn: ({ signal }) => fetchMergedSession(client, sideThreadId!, signal), enabled: !!sideChat, retry: false });
+  const mainState = useAppStore((state) => sideChat && selectedThreadId ? state.runtimes[selectedThreadId]?.state : undefined);
+  const sideState = useAppStore((state) => sideThreadId ? state.runtimes[sideThreadId]?.state : undefined);
+  const mainAccessMode = useMainSessionHistory(client, selectedThreadId, !!sideChat);
+  const { data: sideAccessMode } = useQuery({ queryKey: ["session", sideThreadId], queryFn: ({ signal }) => fetchMergedSession(client, sideThreadId!, signal), enabled: !!sideChat, retry: false, select: sessionAccessMode });
   const parallelWriteWarning = shouldWarnAboutParallelFullAccess(
-    mainRuntime && mainSessionForWarning ? { state: mainRuntime.state, accessMode: mainSessionForWarning.settings.accessMode } : null,
-    sideRuntime && sideSessionForWarning.data ? { state: sideRuntime.state, accessMode: sideSessionForWarning.data.settings.accessMode } : null,
+    mainState && mainAccessMode ? { state: mainState, accessMode: mainAccessMode } : null,
+    sideState && sideAccessMode ? { state: sideState, accessMode: sideAccessMode } : null,
   );
 
   const parallelWriteEventId = parallelWriteWarning && sideChat ? sideChat.threadId : null;
@@ -311,7 +346,8 @@ export function App() {
   if (gate === "disconnected") return <ConnectionGate />;
   if (gate === "authRequired") return <AuthGate />;
   if (!projects.length) return <><EmptyWorkspace onAdd={addProject} /><ProjectDirectoryDialog open={projectPickerOpen} onOpenChange={setProjectPickerOpen} onAdd={addProjectAtPath} /></>;
-  return <div className={`app-shell ${sidebarOpen ? "sidebar-open" : ""}`}><button className="mobile-sidebar-toggle" onClick={() => setSidebarOpen((open) => !open)} aria-label={sidebarOpen ? "关闭侧边栏" : "打开侧边栏"}>{sidebarOpen ? <X size={18} /> : <List size={19} />}</button><button className="sidebar-scrim" aria-label="关闭侧边栏" onClick={() => setSidebarOpen(false)} /><Sidebar models={bootstrapData.models} projects={projects} sessions={sessions} activeThreadId={selectedThreadId} preferences={preferences!} notificationState={notificationState} search={search} onSearch={setSearch} onMode={(sidebarMode) => updatePreferences.mutate({ sidebarMode })} onSort={(sortDirection) => updatePreferences.mutate({ sortDirection })} onToggleNotifications={() => void toggleTurnNotifications()} onReorder={(source, target) => void reorder(source, target)} onOpen={(id) => { navigate(`/sessions/${id}`); setSidebarOpen(false); }} onNew={requestNewSession} onNewTeam={(id) => setTeamProjectId(sessionCreationProjectId(id, selected?.projectId, preferences?.lastProjectId, projects))} onAddProject={() => void addProject()} onRescan={(id) => void api(`/api/projects/${id}/rescan`, { method: "POST", body: JSON.stringify({ clientRequestId: newClientRequestId() }) }).then(() => refreshProjectAvailability((queryKey) => client.invalidateQueries({ queryKey })))} onRenameProject={setSettingsProject} onRemoveProject={requestRemoveProject} onPin={pinSession} onArchive={archiveFromSidebar} />
+  return <AppShell layout={layout}>
+    <Sidebar models={bootstrapData.models} projects={projects} sessions={sessions} activeThreadId={selectedThreadId} preferences={preferences!} notificationState={notificationState} search={search} onSearch={setSearch} onMode={(sidebarMode) => updatePreferences.mutate({ sidebarMode })} onSort={(sortDirection) => updatePreferences.mutate({ sortDirection })} onToggleNotifications={() => void toggleTurnNotifications()} onReorder={(source, target) => void reorder(source, target)} onOpen={(id) => { navigate(`/sessions/${id}`); layout.setState({ sidebarOpen: false }); }} onNew={requestNewSession} onNewTeam={(id) => setTeamProjectId(sessionCreationProjectId(id, selected?.projectId, preferences?.lastProjectId, projects))} onAddProject={() => void addProject()} onRescan={(id) => void api(`/api/projects/${id}/rescan`, { method: "POST", body: JSON.stringify({ clientRequestId: newClientRequestId() }) }).then(() => refreshProjectAvailability((queryKey) => client.invalidateQueries({ queryKey })))} onRenameProject={setSettingsProject} onRemoveProject={requestRemoveProject} onPin={pinSession} onArchive={archiveFromSidebar} />
     <SidebarResizer />
     <main ref={workspaceRef} className="workspace">
       {(sessionCreateError || sideCloseError) && <div className="workspace-error-stack">
@@ -319,17 +355,27 @@ export function App() {
         {sideCloseError && <div className="workspace-error"><WarningCircle size={15} weight="fill" /><span>{sideCloseError}</span><button onClick={() => setSideCloseError(null)} aria-label="关闭 Side Chat 错误"><X size={14} /></button></div>}
       </div>}
       <div className={`workspace-layout ${sideThreadId ? "with-side-chat" : ""}`} style={sideThreadId ? { "--side-width": `${preferences?.sideChatWidth ?? 42}%` } as CSSProperties : undefined}>
-        {sideThreadId && <div className="compact-workspace-header">
-          <div className="mobile-pane-tabs" role="group" aria-label="选择聊天面板">
-            <button type="button" aria-pressed={mobilePane === "main"} aria-controls="main-session-pane" onClick={() => setMobilePane("main")}>{teamMember ? "群聊" : "主会话"}</button>
-            <button type="button" aria-pressed={mobilePane === "side"} aria-controls="side-chat-pane" onClick={() => setMobilePane("side")}>{teamMember ? teamMemberName(teamMember) : "侧聊"}</button>
-          </div>
-        </div>}
-        <div id="main-session-pane" className={`main-pane ${mobilePane === "main" ? "mobile-active" : ""}`}>{selected?.members && selectedProject ? <TeamPane key={selected.threadId} team={selected} project={selectedProject} selectedId={teamMember?.threadId} onOpen={threadId => {
-          setDetail({ teamId: selected.threadId, threadId });
-          setMobilePane("side");
-        }} /> : selectedThreadId && selectedProject ? <SessionPane key={selectedThreadId} sessions={allSessions} threadId={selectedThreadId} project={selectedProject} projects={projects} models={sessionBackend(selectedThreadId) !== "codex" ? bootstrapData.backends?.find((backend) => backend.id === sessionBackend(selectedThreadId))?.models ?? [] : bootstrapData.models} linkedSideChatActive={sideRuntime?.state === "running" || sideRuntime?.state === "waitingForInput"} fullAccessNoticeSeen={fullAccessNoticeSeen} onAcknowledgeFullAccess={acknowledgeFullAccess} onComposerReady={bindMainComposer} onOpenThread={(id) => navigate(`/sessions/${id}`)} onChangeBackend={(backend) => createSession(selectedProject.id, backend, undefined, selectedThreadId)} onOpenSideChat={() => setMobilePane("side")} onArchived={(id) => void handleArchived(id)} /> : <div className="no-selection"><div className="no-selection-mark" aria-hidden="true"><TerminalWindow size={28} weight="duotone" /></div><div className="no-selection-copy"><h2>{allSessionsQuery.isLoading ? "正在加载 Session" : "开始新的 Session"}</h2><p>{allSessionsQuery.isLoading ? "正在读取最近的工作。" : "当前 Project 还没有可打开的 Session。"}</p></div>{!allSessionsQuery.isLoading && <button className="button primary" onClick={() => requestNewSession()}>新建 Session</button>}</div>}</div>
-        {sideThreadId && selectedProject && <><div className="resizable-divider" role="separator" aria-orientation="vertical" aria-label={teamMember ? "调整工作详情宽度" : "调整 Side Chat 宽度"} onPointerDown={(event) => { event.preventDefault(); const handle = event.currentTarget; handle.setPointerCapture(event.pointerId); document.body.classList.add("side-chat-resizing"); const startX = event.clientX; const startWidth = preferences?.sideChatWidth ?? 42; const workspaceWidth = workspaceRef.current?.getBoundingClientRect().width ?? window.innerWidth; const move = (moveEvent: PointerEvent) => { const next = resizedSideChatWidth(startWidth, startX - moveEvent.clientX, workspaceWidth); workspaceRef.current?.style.setProperty("--live-side-width", `${next}%`); }; const finish = (finishEvent: PointerEvent) => { document.body.classList.remove("side-chat-resizing"); if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId); const next = resizedSideChatWidth(startWidth, startX - finishEvent.clientX, workspaceWidth); workspaceRef.current?.style.removeProperty("--live-side-width"); updatePreferences.mutate({ sideChatWidth: next }); window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", finish); window.removeEventListener("pointercancel", finish); }; window.addEventListener("pointermove", move); window.addEventListener("pointerup", finish); window.addEventListener("pointercancel", finish); }} /><div id="side-chat-pane" className={`side-pane ${mobilePane === "side" ? "mobile-active" : ""}`}><SessionPane key={sideThreadId} threadId={sideThreadId} project={selectedProject} projects={projects} models={sessionBackend(sideThreadId) !== "codex" ? bootstrapData.backends?.find((backend) => backend.id === sessionBackend(sideThreadId))?.models ?? [] : bootstrapData.models} sideChat team={teamMember ? selected : undefined} memberName={teamMember && teamMemberName(teamMember)} fullAccessNoticeSeen={fullAccessNoticeSeen} onAcknowledgeFullAccess={acknowledgeFullAccess} onOpenThread={(id) => navigate(`/sessions/${id}`)} onOpenSideChat={() => undefined} onCloseSideChat={() => void closeSide()} /></div></>}
+        <ChatPanes layout={layout} memberName={teamMember && teamMemberName(teamMember)}
+          main={selected?.members && selectedProject ? <TeamPane key={selected.threadId} team={selected} project={selectedProject} selectedId={teamMember?.threadId} onOpen={threadId => {
+            setDetail({ teamId: selected.threadId, threadId });
+            setMobilePane("side");
+          }} /> : selectedThreadId && selectedProject ? <SessionPane key={selectedThreadId} sessions={allSessions} threadId={selectedThreadId} project={selectedProject} projects={projects}
+            models={sessionBackend(selectedThreadId) !== "codex" ? bootstrapData.backends?.find((backend) => backend.id === sessionBackend(selectedThreadId))?.models ?? [] : bootstrapData.models}
+            linkedSideChatActive={sideState === "running" || sideState === "waitingForInput"}
+            fullAccessNoticeSeen={fullAccessNoticeSeen} onAcknowledgeFullAccess={acknowledgeFullAccess}
+            onComposerReady={bindMainComposer}
+            onOpenThread={(id) => navigate(`/sessions/${id}`)}
+            onChangeBackend={(backend) => createSession(selectedProject.id, backend, undefined, selectedThreadId)}
+            onOpenSideChat={() => setMobilePane("side")} onArchived={(id) => void handleArchived(id)} />
+            : <div className="no-selection"><div className="no-selection-mark" aria-hidden="true"><TerminalWindow size={28} weight="duotone" /></div><div className="no-selection-copy"><h2>{allSessionsQuery.isLoading ? "正在加载 Session" : "开始新的 Session"}</h2><p>{allSessionsQuery.isLoading ? "正在读取最近的工作。" : "当前 Project 还没有可打开的 Session。"}</p></div>{!allSessionsQuery.isLoading && <button className="button primary" onClick={() => requestNewSession()}>新建 Session</button>}</div>}
+          divider={sideThreadId && selectedProject && <div className="resizable-divider" role="separator" aria-orientation="vertical" aria-label={teamMember ? "调整工作详情宽度" : "调整 Side Chat 宽度"} onPointerDown={(event) => { event.preventDefault(); const handle = event.currentTarget; handle.setPointerCapture(event.pointerId); document.body.classList.add("side-chat-resizing"); const startX = event.clientX; const startWidth = preferences?.sideChatWidth ?? 42; const workspaceWidth = workspaceRef.current?.getBoundingClientRect().width ?? window.innerWidth; const move = (moveEvent: PointerEvent) => { const next = resizedSideChatWidth(startWidth, startX - moveEvent.clientX, workspaceWidth); workspaceRef.current?.style.setProperty("--live-side-width", `${next}%`); }; const finish = (finishEvent: PointerEvent) => { document.body.classList.remove("side-chat-resizing"); if (handle.hasPointerCapture(event.pointerId)) handle.releasePointerCapture(event.pointerId); const next = resizedSideChatWidth(startWidth, startX - finishEvent.clientX, workspaceWidth); workspaceRef.current?.style.removeProperty("--live-side-width"); updatePreferences.mutate({ sideChatWidth: next }); window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", finish); window.removeEventListener("pointercancel", finish); }; window.addEventListener("pointermove", move); window.addEventListener("pointerup", finish); window.addEventListener("pointercancel", finish); }} />}
+          side={sideThreadId && selectedProject && <SessionPane key={sideThreadId} threadId={sideThreadId} project={selectedProject} projects={projects}
+            models={sessionBackend(sideThreadId) !== "codex" ? bootstrapData.backends?.find((backend) => backend.id === sessionBackend(sideThreadId))?.models ?? [] : bootstrapData.models}
+            sideChat team={teamMember ? selected : undefined} memberName={teamMember && teamMemberName(teamMember)}
+            fullAccessNoticeSeen={fullAccessNoticeSeen} onAcknowledgeFullAccess={acknowledgeFullAccess}
+            onOpenThread={(id) => navigate(`/sessions/${id}`)}
+            onOpenSideChat={() => undefined} onCloseSideChat={() => void closeSide()} />}
+        />
       </div>
       {parallelWriteEventId && <Toast key={parallelWriteEventId} onceKey={`parallel-write:${parallelWriteEventId}`}>
         <WarningCircle size={16} weight="fill" aria-hidden="true" />
@@ -340,8 +386,8 @@ export function App() {
       upsertCachedSessionSummary(client, summary);
       setMobilePane("main");
       setTeamProjectId(undefined);
-      setSidebarOpen(false);
+      layout.setState({ sidebarOpen: false });
       navigate(`/sessions/${summary.threadId}`);
     }} />}{newSessionProjectId && <NewSessionDialog projectName={projects.find((project) => project.id === newSessionProjectId)?.name ?? "Project"} onClose={() => setNewSessionProjectId(null)} onCreate={async (backend, models) => { await createSession(newSessionProjectId, backend, models); }} />}<MachineMonitor /><ProjectSettingsDialog project={settingsProject} models={bootstrapData.models} onClose={() => setSettingsProject(null)} /><ProjectDirectoryDialog open={projectPickerOpen} onOpenChange={setProjectPickerOpen} onAdd={addProjectAtPath} /><ConfirmationDialog open={!!removingProject} title="移除 Project" description={removingProject ? `从侧边栏移除“${removingProject.name}”？目录和 Codex Session 不会被删除。` : ""} icon={<Trash size={18} weight="fill" />} pending={projectRemovePending} error={projectRemoveError} confirmLabel="确认移除" onOpenChange={(open) => { if (!open) { setRemovingProject(null); setProjectRemoveError(null); } }} onConfirm={() => void removeProject()} />
-  </div>;
+  </AppShell>;
 }
